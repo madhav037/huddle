@@ -37,12 +37,16 @@ class _LoginScreenState extends State<LoginScreen> {
       _busy = true;
       _error = null;
     });
-    _slowTimer = Timer(const Duration(seconds: 5), () => setState(() => _slow = true));
+    _slowTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _slow = true);
+    });
     try {
       await Session.instance.login(_username.text, _password.text);
       // HuddleApp swaps to the app shell when the session has a user.
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.status == 401 ? 'That username and password don’t match.' : e.message);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e is ApiException && e.status == 401 ? 'That username and password don’t match.' : '$e');
+      }
     } finally {
       _slowTimer?.cancel();
       if (mounted) {

@@ -49,9 +49,9 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     setState(() => _error = null);
     try {
       _set(await Api.instance.get(_path));
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
-      setState(() => e.status == 404 ? _gone = true : _error = e);
+      setState(() => e is ApiException && e.status == 404 ? _gone = true : _error = e);
     }
   }
 
@@ -64,8 +64,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     try {
       final list = await Api.instance.get('$_path/comments') as List;
       if (mounted) setState(() => _comments = list.map((j) => Comment.fromJson(j as Map<String, dynamic>)).toList());
-    } on ApiException catch (e) {
-      if (mounted && e.status != 404) setState(() => _commentsError = e);
+    } catch (e) {
+      if (mounted && !(e is ApiException && e.status == 404)) setState(() => _commentsError = e);
     }
   }
 
@@ -75,8 +75,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     try {
       _set(await Api.instance.post(path, body));
       bumpEvents();
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -95,8 +95,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       await Api.instance.delete(_path);
       bumpEvents();
       if (mounted) Navigator.pop(context);
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
@@ -107,8 +107,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       final c = Comment.fromJson(await Api.instance.post('$_path/comments', {'body': body}) as Map<String, dynamic>);
       _commentText.clear();
       if (mounted) setState(() => _comments = [...?_comments, c]);
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
@@ -196,6 +196,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       if (me != null && !isOwner && e.isAttendee(me)) ...[
         const SizedBox(height: 12),
         SegmentedButton<String>(
+          style: inkSegments,
           showSelectedIcon: false,
           emptySelectionAllowed: true,
           segments: [for (final r in ['going', 'maybe', 'declined']) ButtonSegment(value: r, label: Text(rsvpLabels[r]!))],
@@ -309,8 +310,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     setState(() => _busy = true);
     try {
       _set(await Api.instance.delete('/poll-options/${o.id}'));
-    } on ApiException catch (err) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err.message)));
+    } catch (err) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -31,15 +31,6 @@ Set<int> busyIds(EventView e) => {
         if (a.rsvp == 'going') a.userId,
     };
 
-/// Members with no event overlapping [start, end).
-List<User> freeMembers(List<User> members, List<EventView> events, DateTime start, DateTime end) {
-  final busy = <int>{
-    for (final e in events)
-      if (overlaps(e, start, end)) ...busyIds(e),
-  };
-  return members.where((m) => !busy.contains(m.id)).toList();
-}
-
 /// Members whose birthday (any year) falls on [day]. Feb 29 shows on Feb 28
 /// in non-leap years.
 List<User> birthdaysOn(List<User> members, DateTime day) {

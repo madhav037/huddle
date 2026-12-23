@@ -12,11 +12,12 @@ import '../events/ui.dart';
 import '../media/media_strip.dart';
 import 'calendar_math.dart';
 import 'calendar_screen.dart';
+import 'free_finder.dart';
 
 /// One day: a column per member so you can see who's free when.
 class DayScreen extends StatefulWidget {
   final DateTime day;
-  final List<EventView> events; // already-loaded events; refreshed here on pull
+  final List<EventView>? events; // the month's loaded events; null = not loaded, fetch here
   final int? onlyUserId; // calendar filter: null = everyone
   const DayScreen({super.key, required this.day, required this.events, this.onlyUserId});
   @override
@@ -26,7 +27,7 @@ class DayScreen extends StatefulWidget {
 class _DayScreenState extends State<DayScreen> {
   static const _hourH = 48.0;
   static const _gutter = 48.0;
-  late List<EventView> _events = widget.events.where((e) => occursOn(e, widget.day)).toList();
+  late List<EventView>? _events = widget.events?.where((e) => occursOn(e, widget.day)).toList();
   final _vScroll = ScrollController(initialScrollOffset: 8 * _hourH);
   Object? _error;
 
@@ -34,6 +35,7 @@ class _DayScreenState extends State<DayScreen> {
   void initState() {
     super.initState();
     eventsChanged.addListener(_refresh);
+    if (_events == null) _refresh();
   }
 
   @override
@@ -65,8 +67,9 @@ class _DayScreenState extends State<DayScreen> {
     final all = crew();
     final visible = [for (final m in all) if (widget.onlyUserId == null || m.id == widget.onlyUserId) m];
     final ids = visible.map((m) => m.id).toSet();
+    final events = _events ?? const <EventView>[];
     final allDay = [
-      for (final e in _events)
+      for (final e in events)
         if (e.allDay && busyIds(e).any(ids.contains)) e,
     ];
     final birthdays = birthdaysOn(visible, widget.day);
@@ -75,7 +78,7 @@ class _DayScreenState extends State<DayScreen> {
         title: Text(DateFormat('EEE d MMM').format(widget.day)),
         actions: [
           TextButton.icon(
-            onPressed: () => _whosFree(all),
+            onPressed: _events == null ? null : () => _whosFree(all),
             icon: const Icon(Icons.search_rounded, color: Palette.ink),
             label: const Text("Who's free?", style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
           ),
@@ -103,13 +106,22 @@ class _DayScreenState extends State<DayScreen> {
             child: Wrap(spacing: 8, runSpacing: 8, children: [
               for (final b in birthdays) _birthdayTag(b),
               for (final e in allDay)
-                SizedBox(
-                  height: 36,
-                  child: IntrinsicWidth(child: Slab(e, showTime: false, onTap: () => _open(e))),
-                ),
+                // Owner's avatar sits outside the slab, so "Busy" stays the only text on it.
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Avatar(e.ownerId, size: 28),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    height: 36,
+                    child: IntrinsicWidth(child: Slab(e, showTime: false, onTap: () => _open(e))),
+                  ),
+                ]),
             ]),
           ),
-        Expanded(child: LayoutBuilder(builder: (context, box) => _timeline(visible, box.maxWidth))),
+        Expanded(
+          child: _events == null
+              ? (_error == null ? const Center(child: Loading()) : const SizedBox.shrink())
+              : LayoutBuilder(builder: (context, box) => _timeline(visible, box.maxWidth)),
+        ),
         SafeArea(top: false, child: MediaStrip(day: dayKey(widget.day))),
       ]),
     );
@@ -134,7 +146,7 @@ class _DayScreenState extends State<DayScreen> {
   Widget _timeline(List<User> members, double width) {
     final colW = math.max(96.0, (width - _gutter) / math.max(1, members.length));
     final total = _gutter + colW * members.length;
-    final timed = _events.where((e) => !e.allDay).toList();
+    final timed = _events!.where((e) => !e.allDay).toList();
     final now = DateTime.now();
     final isToday = dateOnly(now) == dateOnly(widget.day);
     return RefreshIndicator(
@@ -241,7 +253,7 @@ class _DayScreenState extends State<DayScreen> {
       builder: (context) => StatefulBuilder(builder: (context, setSheet) {
         DateTime at(double h) => DateTime(widget.day.year, widget.day.month, widget.day.day, 0, (h * 60).round());
         String label(double h) => DateFormat.Hm().format(at(h));
-        final free = freeMembers(members, _events, at(range.start), at(range.end));
+        final free = freeMembers(members, _events ?? const [], at(range.start), at(range.end));
         return SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),

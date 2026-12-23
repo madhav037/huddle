@@ -57,7 +57,7 @@ class _PlansScreenState extends State<PlansScreen> {
     setState(() => _error = null);
     try {
       final now = DateTime.now();
-      final events = await fetchEvents(dateOnly(now), addDays(now, 365));
+      final events = await fetchEvents(dateOnly(now), addDays(now, 183));
       if (mounted) setState(() => _events = events);
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -68,8 +68,8 @@ class _PlansScreenState extends State<PlansScreen> {
     try {
       await Api.instance.post('/events/${e.id}/rsvp', {'rsvp': rsvp});
       bumpEvents(); // reloads this list too
-    } on ApiException catch (err) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err.message)));
+    } catch (err) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
     }
   }
 

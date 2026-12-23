@@ -195,3 +195,32 @@ class Slab extends StatelessWidget {
     return Semantics(button: true, label: label, child: GestureDetector(onTap: onTap, child: box));
   }
 }
+
+/// Ink/paper selection: the theme's default (tomato + white) is under 4.5:1.
+final inkSegments = SegmentedButton.styleFrom(
+  selectedBackgroundColor: Palette.ink,
+  selectedForegroundColor: Palette.paper,
+  foregroundColor: Palette.ink,
+  side: const BorderSide(color: Palette.ink, width: 1.5),
+);
+
+/// Multi-select chip, ink when selected.
+class PickChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
+  final Color? dot;
+  const PickChip({super.key, required this.label, required this.selected, required this.onSelected, this.dot});
+  @override
+  Widget build(BuildContext context) => FilterChip(
+        label: Text(label),
+        avatar: dot == null ? null : CircleAvatar(backgroundColor: dot, radius: 7),
+        selected: selected,
+        showCheckmark: false,
+        selectedColor: Palette.ink,
+        side: const BorderSide(color: Palette.ink, width: 1.5),
+        labelStyle: TextStyle(color: selected ? Palette.paper : Palette.ink, fontWeight: FontWeight.w600),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        onSelected: onSelected,
+      );
+}

@@ -71,6 +71,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _errors.remove(page);
     });
     final start = gridStart(_monthOf(page));
+    // Session.restore leaves members empty if the server was asleep at start.
+    if (Session.instance.members.isEmpty) Session.instance.refreshMembers().ignore();
     try {
       final events = await fetchEvents(start, addDays(start, 42));
       if (!mounted) return;
@@ -88,7 +90,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Future<void> _openDay(DateTime day) async {
     setState(() => _selected = day);
     await Navigator.push(context, MaterialPageRoute(
-      builder: (_) => DayScreen(day: day, events: _events[_page] ?? const [], onlyUserId: _only),
+      builder: (_) => DayScreen(day: day, events: _events[_page], onlyUserId: _only),
     ));
   }
 
@@ -137,7 +139,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
         ),
         body: RefreshIndicator(
           color: Palette.ink,
-          onRefresh: () => _load(_page),
+          onRefresh: () {
+            Session.instance.refreshMembers().ignore(); // fresh live statuses too
+            return _load(_page);
+          },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 96),

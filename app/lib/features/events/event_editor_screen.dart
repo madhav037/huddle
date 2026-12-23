@@ -158,10 +158,10 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
           : await Api.instance.patch('/events/${e.id}', draft.toJson());
       bumpEvents();
       if (mounted) Navigator.pop(context, EventView.fromJson(res as Map<String, dynamic>));
-    } on ApiException catch (err) {
+    } catch (err) {
       if (mounted) {
         setState(() => _saving = false);
-        _snack(err.message);
+        _snack('$err');
       }
     }
   }
@@ -174,10 +174,10 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
       await Api.instance.delete('/events/${widget.existing!.id}');
       bumpEvents();
       if (mounted) Navigator.pop(context);
-    } on ApiException catch (err) {
+    } catch (err) {
       if (mounted) {
         setState(() => _saving = false);
-        _snack(err.message);
+        _snack('$err');
       }
     }
   }
@@ -239,6 +239,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
         SegmentedButton<String>(
+          style: inkSegments,
           showSelectedIcon: false,
           segments: const [
             ButtonSegment(value: 'event', label: Text('Event')),
@@ -296,11 +297,10 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
           else
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final m in others)
-                FilterChip(
-                  avatar: CircleAvatar(backgroundColor: m.colorValue, radius: 7),
-                  label: Text(m.displayName),
+                PickChip(
+                  dot: m.colorValue,
+                  label: m.displayName,
                   selected: _attendeeIds.contains(m.id),
-                  materialTapTargetSize: MaterialTapTargetSize.padded,
                   onSelected: (v) => setState(() => v ? _attendeeIds.add(m.id) : _attendeeIds.remove(m.id)),
                 ),
             ]),
@@ -370,10 +370,9 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
     }
     return Wrap(spacing: 8, runSpacing: 8, children: [
       for (final l in _lists!)
-        FilterChip(
-          label: Text([if (l.emoji != null) l.emoji!, l.name].join(' ')),
+        PickChip(
+          label: [?l.emoji, l.name].join(' '),
           selected: _listIds.contains(l.id),
-          materialTapTargetSize: MaterialTapTargetSize.padded,
           onSelected: (v) => setState(() => v ? _listIds.add(l.id) : _listIds.remove(l.id)),
         ),
     ]);
