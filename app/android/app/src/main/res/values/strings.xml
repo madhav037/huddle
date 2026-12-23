@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="huddle_widget_description">Today and what\'s next with your crew</string>
+    <string name="huddle_widget_empty">Nothing coming up. Make a plan?</string>
+</resources>
