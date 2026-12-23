@@ -1,0 +1,107 @@
+# Huddle API contract
+
+Base URL: `API_URL` (Render). JSON everywhere. Times are ISO-8601 UTC strings
+(`2026-12-24T18:30:00.000Z`); days are `YYYY-MM-DD`. IDs are integers.
+Auth: `Authorization: Bearer <token>` on everything except `/health` and
+`/auth/login`. Errors: `{ "error": "message" }` with 400/401/403/404/409.
+
+## Health
+`GET /health` → `{ "ok": true }` (never touches the DB)
+
+## Auth / me
+`POST /auth/login` `{username, password}` → `{token, user: User}` (401 on bad creds or inactive)
+
+`GET /me` → `User`
+
+`PATCH /me` any of `{display_name, color, avatar_url, birthday, status_text, status_until, sync_visibility}` → `User`
+
+`POST /me/password` `{current_password, new_password}` → `{ok:true}` (new ≥ 6 chars)
+
+```
+User = { id, username, display_name, color: "#RRGGBB", avatar_url|null,
+         birthday: "YYYY-MM-DD"|null, is_admin: bool,
+         status_text|null, status_until|null,         // "free tonight" etc; ignore if status_until past
+         sync_visibility: "private"|"everyone" }      // only on /me and login; default "private"
+```
+
+## Members
+`GET /users` → `[User]` all active members (without sync_visibility).
+
+## Admin (is_admin only, else 403)
+`GET /admin/users` → `[User & {active: bool}]` including inactive
+`POST /admin/users` `{username, display_name, password, color, is_admin?}` → `User` (409 if username taken; username lowercase [a-z0-9_.]{3,20})
+`PATCH /admin/users/:id` any of `{display_name, color, password, is_admin, active}` → `User`
+(Admin cannot deactivate or un-admin themselves.)
+
+## Friend lists (private to owner)
+`GET /lists` → `[List]`
+`POST /lists` `{name, emoji?, member_ids: [id]}` → `List`
+`PATCH /lists/:id` any of `{name, emoji, member_ids}` → `List`
+`DELETE /lists/:id` → `{ok:true}`
+`List = { id, name, emoji|null, member_ids: [id] }`
+
+## Events
+`kind`: `event` | `plan` (has invites/RSVP) | `trip` (multi-day plan)
+`visibility`: `everyone` | `lists` | `private`
+
+`GET /events?from=ISO&to=ISO` → `[EventView]` every member's events overlapping the window.
+`GET /events/:id` → `EventDetail` (404 if viewer can't see details)
+`POST /events` `{title, notes?, location?, starts_at, ends_at, all_day?, kind?, visibility?, list_ids?, attendee_ids?, color?}` → `EventDetail`
+`PATCH /events/:id` same fields (owner only) → `EventDetail`
+`DELETE /events/:id` (owner only) → `{ok:true}`
+`POST /events/:id/rsvp` `{rsvp: "going"|"maybe"|"declined"}` (attendees only) → `EventDetail`
+
+```
+EventView (busy block, when viewer may not see details) =
+  { id, owner_id, starts_at, ends_at, all_day, busy: true }
+
+EventView (full) =
+  { id, owner_id, starts_at, ends_at, all_day, busy: false,
+    title, notes|null, location|null, kind, source: "manual"|"device",
+    visibility, list_ids: [id] (owner only, else []),
+    attendees: [{user_id, rsvp: "pending"|"going"|"maybe"|"declined"}],
+    color|null,  // optional override, else owner's colour
+    media_count, comment_count, cover_url|null }
+
+EventDetail = EventView(full) & { poll_options: [PollOption] }
+PollOption = { id, starts_at, ends_at, vote_user_ids: [id] }
+```
+Attendees always see details. The owner is implicitly "going".
+
+## Polls (date voting on a plan)
+`POST /events/:id/poll-options` `{starts_at, ends_at}` (owner or attendee) → `EventDetail`
+`POST /poll-options/:id/vote` (toggle viewer's vote) → `EventDetail`
+`DELETE /poll-options/:id` (event owner) → `EventDetail`
+
+## Comments (only if viewer can see event details)
+`GET /events/:id/comments` → `[{id, user_id, body, created_at}]` oldest first
+`POST /events/:id/comments` `{body}` → comment
+
+## Phone calendar import
+`POST /events/sync` `{from, to, events: [{external_id, title, starts_at, ends_at, all_day, location?}]}`
+Replaces the viewer's `source="device"` events overlapping [from,to]: upsert by external_id,
+delete ones not sent. New ones get visibility = viewer's `sync_visibility`; existing ones keep
+whatever visibility the owner set. → `{upserted, deleted}`
+
+## Media (photos / short videos on days)
+`POST /media/sign` `{resource_type: "image"|"video"}` →
+`{cloud_name, api_key, timestamp, signature, folder, upload_url}` — app POSTs the file as
+multipart to `upload_url` with `api_key, timestamp, signature, folder`.
+`POST /media` `{day, event_id?, kind: "photo"|"video", url, thumb_url?, public_id, caption?, width?, height?, duration?}` → `Media`
+`GET /media?from=YYYY-MM-DD&to=YYYY-MM-DD` → `[Media]` visible to viewer, newest first
+`GET /events/:id/media` → `[Media]`
+`DELETE /media/:id` (uploader only) → `{ok:true}`
+`Media = { id, user_id, day, event_id|null, kind, url, thumb_url|null, caption|null, width|null, height|null, duration|null, created_at }`
+Visibility: media without event_id → all members. With event_id → only viewers who see that event's details.
+
+## Memory lane
+`GET /memories?before=YYYY-MM-DD&limit=20` → `{ on_this_day: [Memory], timeline: [Memory], next_before|null }`
+`Memory = { day, events: [EventView(full)], media: [Media] }` — past days (before today) that have
+visible media or visible plans/trips, newest first. `on_this_day` = same month+day in earlier
+years, or same day-of-month in earlier months of this year.
+
+## Devices (push)
+`POST /devices` `{token, platform: "android"|"ios"}` → `{ok:true}`
+`DELETE /devices` `{token}` → `{ok:true}`
+Server pushes (never including hidden titles): invited to plan/trip, RSVP on your plan,
+new comment on a plan you're in, new poll option.
