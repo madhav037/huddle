@@ -28,8 +28,11 @@ jobs:
           KEYPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           GSJSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          echo "$KEYSTORE" | base64 -d > android/app/huddle-release.jks
-          printf 'storeFile=huddle-release.jks\nstorePassword=%s\nkeyPassword=%s\nkeyAlias=huddle\n' "$KEYPASS" "$KEYPASS" > android/key.properties
+          # Without the keystore secret the build falls back to debug signing.
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > android/app/huddle-release.jks
+            printf 'storeFile=huddle-release.jks\nstorePassword=%s\nkeyPassword=%s\nkeyAlias=huddle\n' "$KEYPASS" "$KEYPASS" > android/key.properties
+          fi
           if [ -n "$GSJSON" ]; then printf '%s' "$GSJSON" > android/app/google-services.json; fi
       - run: flutter pub get
       - run: flutter build apk --release --dart-define=API_URL=$API_URL
