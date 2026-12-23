@@ -1,14 +1,436 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
+import '../../core/api.dart';
 import '../../core/models.dart';
+import '../../core/session.dart';
+import '../../core/theme.dart';
+import '../calendar/calendar_math.dart';
+import 'ui.dart';
 
-// STUB — owned by the calendar worker. Pops with the saved EventView (or null).
+/// Builds the POST/PATCH body from the form. All-day events go out as local
+/// midnight of [startDay] to local midnight after [endDay] (inclusive days).
+/// Returns an error message instead when the form isn't valid.
+(EventDraft?, String?) buildDraft({
+  required String title,
+  String notes = '',
+  String location = '',
+  required DateTime startDay,
+  required DateTime endDay,
+  required TimeOfDay startTime,
+  required TimeOfDay endTime,
+  required bool allDay,
+  required String kind,
+  required String visibility,
+  required Set<int> listIds,
+  required Set<int> attendeeIds,
+  String? color,
+  int? myId,
+}) {
+  if (title.trim().isEmpty) return (null, 'Give it a name');
+  final s = allDay
+      ? dateOnly(startDay)
+      : DateTime(startDay.year, startDay.month, startDay.day, startTime.hour, startTime.minute);
+  final e = allDay
+      ? addDays(endDay, 1)
+      : DateTime(endDay.year, endDay.month, endDay.day, endTime.hour, endTime.minute);
+  if (!e.isAfter(s)) return (null, 'It has to end after it starts');
+  if (visibility == 'lists' && listIds.isEmpty) return (null, 'Pick at least one list, or choose another option');
+  String? orNull(String v) => v.trim().isEmpty ? null : v.trim();
+  return (
+    EventDraft(
+      title: title.trim(),
+      notes: orNull(notes),
+      location: orNull(location),
+      startsAt: s,
+      endsAt: e,
+      allDay: allDay,
+      kind: kind,
+      visibility: visibility,
+      listIds: visibility == 'lists' ? (listIds.toList()..sort()) : [],
+      attendeeIds: kind == 'event' ? [] : (attendeeIds.where((id) => id != myId).toList()..sort()),
+      color: color,
+    ),
+    null
+  );
+}
+
+// Pops with the saved EventView (or null when cancelled or deleted).
 // kind: 'event' | 'plan' | 'trip'
-class EventEditorScreen extends StatelessWidget {
+class EventEditorScreen extends StatefulWidget {
   final EventView? existing;
   final DateTime? initialDay;
   final String kind;
   const EventEditorScreen({super.key, this.existing, this.initialDay, this.kind = 'event'});
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('New')));
+  State<EventEditorScreen> createState() => _EventEditorScreenState();
 }
+
+class _EventEditorScreenState extends State<EventEditorScreen> {
+  final _title = TextEditingController();
+  final _location = TextEditingController();
+  final _notes = TextEditingController();
+  late String _kind;
+  late bool _allDay;
+  late DateTime _startDay, _endDay;
+  late TimeOfDay _startTime, _endTime;
+  String _visibility = 'everyone';
+  final _listIds = <int>{};
+  final _attendeeIds = <int>{};
+  String? _color;
+  bool _saving = false;
+
+  List<FriendList>? _lists;
+  Object? _listsError;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    if (e != null) {
+      _title.text = e.title ?? '';
+      _location.text = e.location ?? '';
+      _notes.text = e.notes ?? '';
+      _kind = e.kind;
+      _allDay = e.allDay;
+      _startDay = dateOnly(e.startsAt);
+      _endDay = e.allDay ? addDays(allDayEnd(e), -1) : dateOnly(e.endsAt);
+      _startTime = TimeOfDay.fromDateTime(e.startsAt);
+      _endTime = TimeOfDay.fromDateTime(e.endsAt);
+      _visibility = e.visibility;
+      _listIds.addAll(e.listIds);
+      _attendeeIds.addAll(e.attendees.map((a) => a.userId));
+      _color = e.color;
+    } else {
+      _kind = widget.kind;
+      _allDay = _kind == 'trip';
+      _startDay = dateOnly(widget.initialDay ?? DateTime.now());
+      _endDay = _kind == 'trip' ? addDays(_startDay, 2) : _startDay;
+      _startTime = const TimeOfDay(hour: 19, minute: 0);
+      _endTime = const TimeOfDay(hour: 21, minute: 0);
+    }
+    _loadLists();
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _location.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLists() async {
+    setState(() => _listsError = null);
+    try {
+      final res = await Api.instance.get('/lists') as List;
+      if (mounted) setState(() => _lists = res.map((j) => FriendList.fromJson(j as Map<String, dynamic>)).toList());
+    } catch (e) {
+      if (mounted) setState(() => _listsError = e);
+    }
+  }
+
+  void _snack(String msg) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+  Future<void> _save() async {
+    final (draft, error) = buildDraft(
+      title: _title.text,
+      notes: _notes.text,
+      location: _location.text,
+      startDay: _startDay,
+      endDay: _endDay,
+      startTime: _startTime,
+      endTime: _endTime,
+      allDay: _allDay,
+      kind: _kind,
+      visibility: _visibility,
+      listIds: _listIds,
+      attendeeIds: _attendeeIds,
+      color: _color,
+      myId: Session.instance.user?.id,
+    );
+    if (draft == null) return _snack(error!);
+    setState(() => _saving = true);
+    try {
+      final e = widget.existing;
+      final res = e == null
+          ? await Api.instance.post('/events', draft.toJson())
+          : await Api.instance.patch('/events/${e.id}', draft.toJson());
+      bumpEvents();
+      if (mounted) Navigator.pop(context, EventView.fromJson(res as Map<String, dynamic>));
+    } on ApiException catch (err) {
+      if (mounted) {
+        setState(() => _saving = false);
+        _snack(err.message);
+      }
+    }
+  }
+
+  Future<void> _delete() async {
+    final ok = await confirmDelete(context);
+    if (!ok || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await Api.instance.delete('/events/${widget.existing!.id}');
+      bumpEvents();
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (err) {
+      if (mounted) {
+        setState(() => _saving = false);
+        _snack(err.message);
+      }
+    }
+  }
+
+  Future<void> _pickDay(bool start) async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: start ? _startDay : _endDay,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (d == null) return;
+    setState(() {
+      if (start) {
+        final span = _endDay.difference(_startDay).inDays;
+        _startDay = d;
+        _endDay = addDays(d, span); // keep the length when moving the start
+      } else {
+        _endDay = d;
+      }
+    });
+  }
+
+  Future<void> _pickTime(bool start) async {
+    final t = await showTimePicker(context: context, initialTime: start ? _startTime : _endTime);
+    if (t == null) return;
+    setState(() {
+      if (start) {
+        _startTime = t;
+        if (_startDay == _endDay && t.hour * 60 + t.minute >= _endTime.hour * 60 + _endTime.minute) {
+          _endTime = TimeOfDay(hour: (t.hour + 2).clamp(0, 23), minute: t.minute);
+        }
+      } else {
+        _endTime = t;
+      }
+    });
+  }
+
+  String get _noun => switch (_kind) { 'plan' => 'plan', 'trip' => 'trip', _ => 'event' };
+
+  @override
+  Widget build(BuildContext context) {
+    final me = Session.instance.user;
+    final others = Session.instance.members.where((m) => m.id != me?.id).toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.existing == null ? 'New $_noun' : 'Edit $_noun'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.paper))
+                  : const Text('Save'),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 'event', label: Text('Event')),
+            ButtonSegment(value: 'plan', label: Text('Plan')),
+            ButtonSegment(value: 'trip', label: Text('Trip')),
+          ],
+          selected: {_kind},
+          onSelectionChanged: (s) => setState(() {
+            _kind = s.first;
+            if (_kind == 'trip') _allDay = true;
+          }),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _title,
+          autofocus: widget.existing == null,
+          textCapitalization: TextCapitalization.sentences,
+          style: HuddleTheme.display(24, weight: FontWeight.w700),
+          decoration: InputDecoration(hintText: switch (_kind) {
+            'plan' => 'Pizza at Marco’s?',
+            'trip' => 'Goa, finally',
+            _ => 'What’s on?',
+          }),
+        ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('All day', style: TextStyle(fontWeight: FontWeight.w600)),
+          value: _allDay,
+          activeThumbColor: Palette.paper,
+          activeTrackColor: Palette.ink,
+          onChanged: (v) => setState(() => _allDay = v),
+        ),
+        _whenRow('Starts', _startDay, _startTime, true),
+        const SizedBox(height: 8),
+        _whenRow('Ends', _endDay, _endTime, false),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _location,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Where', prefixIcon: Icon(Icons.place_outlined)),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _notes,
+          minLines: 2,
+          maxLines: 6,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Notes'),
+        ),
+        if (_kind != 'event') ...[
+          _heading("Who's in?"),
+          if (others.isEmpty)
+            const Text('No one else in the crew yet.', style: TextStyle(color: Palette.inkSoft))
+          else
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final m in others)
+                FilterChip(
+                  avatar: CircleAvatar(backgroundColor: m.colorValue, radius: 7),
+                  label: Text(m.displayName),
+                  selected: _attendeeIds.contains(m.id),
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: (v) => setState(() => v ? _attendeeIds.add(m.id) : _attendeeIds.remove(m.id)),
+                ),
+            ]),
+        ],
+        _heading('Who can see it'),
+        RadioGroup<String>(
+          groupValue: _visibility,
+          onChanged: (v) => setState(() => _visibility = v!),
+          child: const Column(children: [
+            RadioListTile(contentPadding: EdgeInsets.zero, value: 'everyone', title: Text('Everyone')),
+            RadioListTile(contentPadding: EdgeInsets.zero, value: 'lists', title: Text('Some of my lists')),
+            RadioListTile(contentPadding: EdgeInsets.zero, value: 'private', title: Text('Only me')),
+          ]),
+        ),
+        if (_visibility == 'lists') _listPicker(),
+        const Padding(
+          padding: EdgeInsets.only(top: 4),
+          child: Text(
+            'Anyone who can’t see it just sees you as “Busy” — no title, no details. Invited people always see it.',
+            style: TextStyle(color: Palette.inkSoft),
+          ),
+        ),
+        _heading('Colour'),
+        _colorPicker(me),
+        if (widget.existing != null) ...[
+          const SizedBox(height: 32),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+                foregroundColor: Palette.danger, side: const BorderSide(color: Palette.danger, width: 1.5)),
+            onPressed: _saving ? null : _delete,
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: Text('Delete $_noun'),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Widget _heading(String text) => Padding(
+        padding: const EdgeInsets.only(top: 28, bottom: 10),
+        child: Text(text, style: HuddleTheme.display(20)),
+      );
+
+  Widget _whenRow(String label, DateTime day, TimeOfDay time, bool start) => Row(children: [
+        SizedBox(width: 56, child: Text(label, style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
+        Expanded(
+          child: OutlinedButton(
+            onPressed: () => _pickDay(start),
+            child: Text(DateFormat('EEE d MMM yyyy').format(day)),
+          ),
+        ),
+        if (!_allDay) ...[
+          const SizedBox(width: 8),
+          OutlinedButton(
+            onPressed: () => _pickTime(start),
+            child: Text(time.format(context)),
+          ),
+        ],
+      ]);
+
+  Widget _listPicker() {
+    if (_listsError != null) return ErrorRetry(error: _listsError!, onRetry: _loadLists);
+    if (_lists == null) return const Center(child: Loading());
+    if (_lists!.isEmpty) {
+      return const Text('You haven’t made any lists yet. Make one in Crew, then come back.',
+          style: TextStyle(color: Palette.inkSoft));
+    }
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final l in _lists!)
+        FilterChip(
+          label: Text([if (l.emoji != null) l.emoji!, l.name].join(' ')),
+          selected: _listIds.contains(l.id),
+          materialTapTargetSize: MaterialTapTargetSize.padded,
+          onSelected: (v) => setState(() => v ? _listIds.add(l.id) : _listIds.remove(l.id)),
+        ),
+    ]);
+  }
+
+  Widget _colorPicker(User? me) {
+    Widget swatch(String? hex, Color c, String label) {
+      final selected = _color == hex;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkResponse(
+          onTap: () => setState(() => _color = hex),
+          radius: 26,
+          child: SizedBox.square(
+            dimension: 48,
+            child: Center(
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: c,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Palette.ink, width: selected ? 3 : 1.5),
+                ),
+                child: selected ? Icon(Icons.check_rounded, size: 20, color: onColor(c)) : null,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(children: [
+      swatch(null, me?.colorValue ?? Palette.busy, 'My colour'),
+      for (final c in Palette.friendColors)
+        if (toHex(c) != me?.color.toUpperCase()) swatch(toHex(c), c, 'Colour ${toHex(c)}'),
+    ]);
+  }
+}
+
+Future<bool> confirmDelete(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Palette.paper,
+        title: const Text('Delete this?'),
+        content: const Text('It’s gone for everyone, along with its comments.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: Palette.danger),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    ) ??
+    false;

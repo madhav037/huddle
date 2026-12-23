@@ -166,17 +166,18 @@ class Slab extends StatelessWidget {
     final bg = eventColor(event);
     final fg = busy ? Palette.ink : onColor(bg);
     final label = busy ? 'Busy' : (event.title ?? '');
+    // One paragraph that clips: short slabs (15 min, split lanes) must not overflow.
     final body = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 13, height: 1.2)),
-        if (showTime && !busy && !event.allDay)
-          Text(DateFormat.Hm().format(event.startsAt),
-              maxLines: 1, style: TextStyle(color: fg, fontSize: 11, height: 1.2)),
-      ]),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      child: Text.rich(
+        TextSpan(children: [
+          TextSpan(text: label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          if (showTime && !busy && !event.allDay)
+            TextSpan(text: '\n${DateFormat.Hm().format(event.startsAt)}', style: const TextStyle(fontSize: 11)),
+        ]),
+        overflow: TextOverflow.clip,
+        style: TextStyle(color: fg, height: 1.2),
+      ),
     );
     final box = ClipRRect(
       borderRadius: BorderRadius.circular(8),

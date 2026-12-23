@@ -46,10 +46,12 @@ class _DayScreenState extends State<DayScreen> {
   Future<void> _refresh() async {
     try {
       final events = await fetchEvents(dateOnly(widget.day), addDays(widget.day, 1));
-      if (mounted) setState(() {
-        _events = events;
-        _error = null;
-      });
+      if (mounted) {
+        setState(() {
+          _events = events;
+          _error = null;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
