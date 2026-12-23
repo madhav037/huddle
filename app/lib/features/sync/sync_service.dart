@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/api.dart';
+import '../events/ui.dart' show bumpEvents;
 
 /// Imports the phone's calendars (Google / Samsung / Apple via the OS calendar
 /// store) into POST /events/sync. Settings live in shared_preferences.
@@ -63,6 +64,7 @@ class SyncService {
       'events': syncPayload(events),
     });
     await (await SharedPreferences.getInstance()).setString(_lastKey, now.toUtc().toIso8601String());
+    bumpEvents(); // Calendar and Plans reload
     return now;
   }
 }

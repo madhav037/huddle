@@ -12,18 +12,16 @@ import '../../core/theme.dart';
 /// Pushes upcoming items to the home-screen widget. The widget only ever shows
 /// what GET /events already returned to this viewer: busy blocks stay "Busy".
 class WidgetService {
-  static const appGroupId = 'group.com.huddle.app'; // iOS shared container for the widget
   static const _androidProvider = 'com.huddle.huddle.HuddleWidgetProvider';
-  static const _iosKind = 'HuddleWidget';
 
   /// Called by the calendar after it loads events the viewer can see.
   static Future<void> update(List<EventView> visibleEvents) async {
-    if (kIsWeb) return;
+    // Android only: an iOS widget extension would cost a free Apple ID one of its 3 AltStore app slots.
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
       final items = widgetItems(visibleEvents, DateTime.now(), Session.instance.colorOf);
-      if (defaultTargetPlatform == TargetPlatform.iOS) await HomeWidget.setAppGroupId(appGroupId);
       await HomeWidget.saveWidgetData<String>('items', jsonEncode(items));
-      await HomeWidget.updateWidget(qualifiedAndroidName: _androidProvider, iOSName: _iosKind);
+      await HomeWidget.updateWidget(qualifiedAndroidName: _androidProvider);
     } catch (e) {
       debugPrint('Widget update skipped: $e');
     }
