@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
+        with: { flutter-version: '3.44.0', channel: stable, cache: true }
       - name: Signing + Firebase config from secrets
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
+        with: { flutter-version: '3.44.0', channel: stable, cache: true }
       - name: Firebase config from secrets
         env:
           PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
