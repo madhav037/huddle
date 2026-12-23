@@ -32,32 +32,25 @@ export async function tx(fn) {
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 
+// All pending migrations apply in one transaction. The transaction-scoped lock stops two
+// booting instances racing, and is safe behind Neon's pooled endpoint (no session state).
 export async function migrate() {
-  const client = await pool.connect();
-  try {
-    // Lock so two booting instances never apply the same migration twice.
-    await client.query('SELECT pg_advisory_lock(4815162342)');
-    await client.query(
+  const files = (await fs.readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
+  await tx(async (db) => {
+    await db.query('SELECT pg_advisory_xact_lock(4815162342)');
+    await db.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())'
     );
-    const { rows } = await client.query('SELECT name FROM schema_migrations');
+    const { rows } = await db.query('SELECT name FROM schema_migrations');
     const done = new Set(rows.map((r) => r.name));
-    const files = (await fs.readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
     for (const file of files) {
       if (done.has(file)) continue;
-      const sql = await fs.readFile(new URL(file, MIGRATIONS_DIR), 'utf8');
-      await client.query('BEGIN');
       try {
-        await client.query(sql);
-        await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
-        await client.query('COMMIT');
+        await db.query(await fs.readFile(new URL(file, MIGRATIONS_DIR), 'utf8'));
       } catch (err) {
-        await client.query('ROLLBACK');
         throw new Error(`migration ${file} failed: ${err.message}`);
       }
+      await db.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
     }
-  } finally {
-    await client.query('SELECT pg_advisory_unlock(4815162342)').catch(() => {});
-    client.release();
-  }
+  });
 }

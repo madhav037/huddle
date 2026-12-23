@@ -61,6 +61,10 @@ test('me: get, patch, validation, password change', async () => {
   assert.equal((await api('POST', '/me/password', { token: u.token, body: { current_password: 'secret1', new_password: '123' } })).status, 400);
   assert.deepEqual((await api('POST', '/me/password', { token: u.token, body: { current_password: 'secret1', new_password: 'newpass1' } })).body, { ok: true });
   assert.ok(await login(u.username, 'newpass1'));
+  // Passwords are not trimmed anywhere.
+  assert.equal((await api('POST', '/me/password', { token: u.token, body: { current_password: 'newpass1', new_password: ' spaced ' } })).status, 200);
+  assert.ok(await login(u.username, ' spaced '));
+  assert.equal((await api('POST', '/auth/login', { body: { username: u.username, password: 'spaced' } })).status, 401);
 });
 
 test('members list hides sync_visibility and inactive users', async () => {

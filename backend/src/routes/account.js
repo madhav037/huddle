@@ -9,27 +9,29 @@ import { fail, has } from '../validate.js';
 export const publicRoutes = Router();
 export const routes = Router();
 
-// shortcut: in-memory per-IP limiter, fine for a single Render instance; move to the DB if we scale out.
+// shortcut: in-memory limiter keyed by IP + username, fine for a single Render instance; move to the DB if we scale out.
+// Keyed by username too so that, if the proxy hides real IPs, one person's typos never lock out the group.
 const failures = new Map();
 const MAX_FAILS = 10;
 const WINDOW_MS = 15 * 60 * 1000;
 
 publicRoutes.post('/auth/login', async (req, res) => {
-  const now = Date.now();
-  const entry = failures.get(req.ip);
-  if (entry && entry.reset > now && entry.n >= MAX_FAILS) fail(429, 'too many attempts, try again later');
   const username = v.text(req.body.username, 'username', { max: 50 }).toLowerCase();
-  const password = v.text(req.body.password, 'password', { max: 200 });
+  const password = rawPassword(req.body.password, 'password');
+  const key = `${req.ip}|${username}`;
+  const now = Date.now();
+  const entry = failures.get(key);
+  if (entry && entry.reset > now && entry.n >= MAX_FAILS) fail(429, 'too many attempts, try again later');
   const { rows } = await query(`SELECT ${USER_COLS}, password_hash FROM users WHERE username = $1`, [username]);
   const user = rows[0];
   if (!user || !user.active || !(await checkPassword(password, user.password_hash))) {
     if (failures.size > 10000) failures.clear();
     const e = entry && entry.reset > now ? entry : { n: 0, reset: now + WINDOW_MS };
     e.n += 1;
-    failures.set(req.ip, e);
+    failures.set(key, e);
     fail(401, 'invalid username or password');
   }
-  failures.delete(req.ip);
+  failures.delete(key);
   res.json({ token: signToken(user), user: meUser(user) });
 });
 
@@ -52,7 +54,7 @@ routes.patch('/me', async (req, res) => {
 });
 
 routes.post('/me/password', async (req, res) => {
-  const current = v.text(req.body.current_password, 'current_password', { max: 200 });
+  const current = rawPassword(req.body.current_password, 'current_password');
   const next = v.password(req.body.new_password, 'new_password');
   const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
   if (!(await checkPassword(current, rows[0].password_hash))) fail(400, 'current password is wrong');
@@ -103,6 +105,12 @@ routes.patch('/admin/users/:id', requireAdmin, async (req, res) => {
   const user = await updateUser(id, set);
   res.json(publicUser(user));
 });
+
+// Passwords are compared exactly as typed (never trimmed), matching how they were stored.
+function rawPassword(value, name) {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 200) fail(400, `${name} is required`);
+  return value;
+}
 
 async function updateUser(id, set) {
   const cols = Object.keys(set);

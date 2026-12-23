@@ -102,7 +102,11 @@ test('privacy: visibility "lists" end to end', async () => {
     assert.equal((await find(member)).busy, true);
     assert.equal((await find(attendee)).busy, false, 'attendees always see details');
 
+    // A deactivated attendee stops getting pushes.
+    await api('PATCH', `/admin/users/${attendee.id}`, { token: adminToken, body: { active: false } });
+    await api('POST', `/events/${id}/comments`, { token: owner.token, body: { body: 'after deactivation' } });
     await push.idle();
+    assert.ok(!sent.at(-1).tokens.includes('tok-attendee'), 'deactivated users are not pushed');
     assert.ok(sent.every((s) => !s.tokens.includes('tok-outsider')), 'outsider is never pushed');
   } finally {
     push.send = realSend;
