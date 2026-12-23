@@ -175,14 +175,13 @@ class _MediaStripState extends State<MediaStrip> {
           FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: const Text('Upload')),
         ],
       ),
-    ).whenComplete(ctrl.dispose);
+    ).whenComplete(() => WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose()));
   }
 
   Future<void> _upload(_Pending j) async {
-    setState(() {
-      j.error = null;
-      j.progress = 0;
-    });
+    j.error = null;
+    j.progress = 0;
+    if (mounted) setState(() {});
     try {
       final m = await uploadMedia(
         file: j.file,
@@ -194,13 +193,14 @@ class _MediaStripState extends State<MediaStrip> {
           if (mounted) setState(() => j.progress = p);
         },
       );
-      if (!mounted) return;
-      setState(() {
-        _pending.remove(j);
-        _items = [m, ...?_items];
-      });
+      _pending.remove(j);
+      _items = [m, ...?_items];
+      if (mounted) setState(() {});
     } catch (e) {
-      if (mounted) setState(() => j.error = e);
+      j.error = e;
+      if (!mounted) return;
+      setState(() {});
+      toast(context, "Upload didn't finish: $e");
     }
   }
 

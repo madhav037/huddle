@@ -27,6 +27,7 @@ class _ListEditorState extends State<_ListEditor> {
   late final _emoji = TextEditingController(text: widget.list?.emoji);
   late final Set<int> _members = {...?widget.list?.memberIds};
   bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -36,12 +37,15 @@ class _ListEditorState extends State<_ListEditor> {
   }
 
   Future<void> _run(Future<void> Function() action) async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await action();
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
+      if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -49,7 +53,7 @@ class _ListEditorState extends State<_ListEditor> {
 
   void _save() {
     final name = _name.text.trim();
-    if (name.isEmpty) return toast(context, 'Give the list a name.');
+    if (name.isEmpty) return setState(() => _error = 'Give the list a name.');
     final emoji = _emoji.text.trim();
     final body = {'name': name, 'emoji': emoji.isEmpty ? null : emoji, 'member_ids': _members.toList()};
     _run(() => widget.list == null
@@ -139,13 +143,13 @@ class _ListEditorState extends State<_ListEditor> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                FormError(_error),
+                FilledButton(
                   onPressed: _busy ? null : _save,
                   child: Text(_busy ? 'Saving…' : 'Save (${_members.length} ${_members.length == 1 ? 'person' : 'people'})'),
                 ),
-              ),
+              ]),
             ),
           ]),
         ),

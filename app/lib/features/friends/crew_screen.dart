@@ -101,13 +101,13 @@ class _CrewScreenState extends State<CrewScreen> {
                 FutureBuilder(
                   future: _lists,
                   builder: (context, snap) {
-                    if (snap.hasError) {
+                    if (snap.connectionState == ConnectionState.done && snap.hasError) {
                       return Row(children: [
                         const Expanded(child: Text("Lists didn't load.", style: TextStyle(color: Palette.inkSoft))),
                         TextButton(onPressed: _reloadLists, child: const Text('Try again')),
                       ]);
                     }
-                    if (!snap.hasData) {
+                    if (snap.connectionState != ConnectionState.done) {
                       return const Padding(
                         padding: EdgeInsets.all(16),
                         child: Center(child: CircularProgressIndicator(color: Palette.ink)),
@@ -236,7 +236,9 @@ class _StatusCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Session.instance, builder: (context, _) => _card(context));
+
+  Widget _card(BuildContext context) {
     final me = Session.instance.user;
     final status = me?.liveStatus;
     return Container(

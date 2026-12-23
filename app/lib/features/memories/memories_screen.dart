@@ -342,7 +342,11 @@ class Mosaic extends StatelessWidget {
   }
 
   Widget _tile(BuildContext context, int index, {required int more}) {
-    final thumb = MediaThumb(media[index], onTap: () => openMediaViewer(context, media, index));
+    final thumb = MediaThumb(media[index], onTap: () async {
+      if (await openMediaViewer(context, media, index) && context.mounted) {
+        context.findAncestorStateOfType<_MemoriesScreenState>()?._refresh();
+      }
+    });
     if (more <= 0) return thumb;
     return Stack(fit: StackFit.expand, children: [
       thumb,

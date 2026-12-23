@@ -207,7 +207,10 @@ class _VideoPageState extends State<_VideoPage> {
       label: c.value.isPlaying ? 'Pause video' : 'Play video',
       button: true,
       child: GestureDetector(
-        onTap: () => setState(() => c.value.isPlaying ? c.pause() : c.play()),
+        onTap: () {
+          c.value.isPlaying ? c.pause() : c.play();
+          setState(() {});
+        },
         child: Stack(alignment: Alignment.center, children: [
           AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
           if (!c.value.isPlaying) const Icon(Icons.play_circle_fill_rounded, size: 72, color: Palette.paper),

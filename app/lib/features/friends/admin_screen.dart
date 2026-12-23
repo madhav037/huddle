@@ -136,6 +136,7 @@ class _PersonSheetState extends State<_PersonSheet> {
   late bool _admin = u?.isAdmin ?? false;
   late bool _active = u?.active ?? true;
   bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -150,11 +151,14 @@ class _PersonSheetState extends State<_PersonSheet> {
     final name = _name.text.trim();
     final pw = _password.text.trim();
     if (u == null && !validUsername(username)) {
-      return toast(context, 'Username: 3–20 of a–z, 0–9, _ or .');
+      return setState(() => _error = 'Username: 3–20 of a–z, 0–9, _ or .');
     }
-    if (name.isEmpty) return toast(context, 'Add a display name.');
-    if ((u == null || pw.isNotEmpty) && pw.length < 6) return toast(context, 'Password needs 6+ characters.');
-    setState(() => _busy = true);
+    if (name.isEmpty) return setState(() => _error = 'Add a display name.');
+    if ((u == null || pw.isNotEmpty) && pw.length < 6) return setState(() => _error = 'Password needs 6+ characters.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       if (u == null) {
         await Api.instance.post('/admin/users', {
@@ -177,7 +181,7 @@ class _PersonSheetState extends State<_PersonSheet> {
       if (!mounted) return;
       Navigator.pop(context, pw.isEmpty ? null : (u?.username ?? username, pw));
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
+      if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -241,6 +245,7 @@ class _PersonSheetState extends State<_PersonSheet> {
               onChanged: _isMe ? null : (v) => setState(() => _active = v),
             ),
           const SizedBox(height: 16),
+          FormError(_error),
           SizedBox(
             width: double.infinity,
             child: FilledButton(

@@ -126,8 +126,8 @@ class AsyncView<T> extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<T>(
         future: future,
         builder: (context, snap) {
-          if (snap.hasError) return ErrorRetry(snap.error!, onRetry);
           if (snap.connectionState != ConnectionState.done) return const Waiting();
+          if (snap.hasError) return ErrorRetry(snap.error!, onRetry);
           return builder(context, snap.data as T);
         },
       );
@@ -146,6 +146,19 @@ class EmptyNote extends StatelessWidget {
           Text(body, style: const TextStyle(color: Palette.inkSoft, fontSize: 15)),
         ]),
       );
+}
+
+/// Inline error for forms inside sheets, where a SnackBar would sit behind the scrim.
+class FormError extends StatelessWidget {
+  final String? message;
+  const FormError(this.message, {super.key});
+  @override
+  Widget build(BuildContext context) => message == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(message!, style: const TextStyle(color: Palette.danger, fontWeight: FontWeight.w600)),
+        );
 }
 
 void toast(BuildContext context, String msg) =>

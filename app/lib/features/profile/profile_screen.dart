@@ -159,6 +159,7 @@ class _PasswordSheetState extends State<_PasswordSheet> {
   final _next = TextEditingController();
   final _again = TextEditingController();
   bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -169,16 +170,20 @@ class _PasswordSheetState extends State<_PasswordSheet> {
   }
 
   Future<void> _submit() async {
-    if (_next.text.length < 6) return toast(context, 'New password needs 6+ characters.');
-    if (_next.text != _again.text) return toast(context, "The new passwords don't match.");
-    setState(() => _busy = true);
+    if (_next.text.length < 6) return setState(() => _error = 'New password needs 6+ characters.');
+    if (_next.text != _again.text) return setState(() => _error = "The new passwords don't match.");
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await Api.instance.post('/me/password', {'current_password': _current.text, 'new_password': _next.text});
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      toast(context, 'Password changed');
+      messenger.showSnackBar(const SnackBar(content: Text('Password changed'), behavior: SnackBarBehavior.floating));
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
+      if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -201,6 +206,7 @@ class _PasswordSheetState extends State<_PasswordSheet> {
           TextField(
               controller: _again, obscureText: true, decoration: const InputDecoration(labelText: 'New password again')),
           const SizedBox(height: 20),
+          FormError(_error),
           FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Changing…' : 'Change password')),
         ]),
       );
