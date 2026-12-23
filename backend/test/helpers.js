@@ -19,6 +19,7 @@ const url = new URL(base);
 url.pathname = `/${dbName}`;
 process.env.DATABASE_URL = url.toString();
 process.env.JWT_SECRET = 'test-secret';
+process.env.APP_TZ = 'Asia/Kolkata';
 process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_PASSWORD = 'adminpass';
 delete process.env.FIREBASE_SERVICE_ACCOUNT;

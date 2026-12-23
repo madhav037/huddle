@@ -84,25 +84,29 @@ routes.delete('/media/:id', async (req, res) => {
 
 // ---- memory lane ----
 
-const utcDay = (d) => d.toISOString().slice(0, 10);
+// The group's calendar timezone: 'today' and event -> day mapping use it, not UTC.
+export const appTz = () => process.env.APP_TZ || 'Asia/Kolkata';
+// 'YYYY-MM-DD' of a Date in timezone tz (en-CA formats dates that way). Throws on an unknown tz.
+export const dayIn = (tz, d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
 
-// Past days (strictly before $2) with visible media or visible plans/trips; $1 is the viewer.
+// Past days (strictly before $2) with visible media or visible plans/trips; $1 is the viewer, $3 the timezone.
 const DAYS_CTE = `WITH d AS (
     SELECT m.day FROM media m WHERE m.day < $2::date AND ${mediaVisible('m', '$1')}
     UNION
-    SELECT (e.starts_at AT TIME ZONE 'UTC')::date FROM events e JOIN users u ON u.id = e.owner_id AND u.active
-    WHERE e.kind IN ('plan', 'trip') AND (e.starts_at AT TIME ZONE 'UTC')::date < $2::date AND ${canSee('e', '$1')}
+    SELECT (e.starts_at AT TIME ZONE $3)::date FROM events e JOIN users u ON u.id = e.owner_id AND u.active
+    WHERE e.kind IN ('plan', 'trip') AND (e.starts_at AT TIME ZONE $3)::date < $2::date AND ${canSee('e', '$1')}
   )`;
 
 routes.get('/memories', async (req, res) => {
-  const today = utcDay(new Date());
+  const tz = appTz();
+  const today = dayIn(tz, new Date());
   const before = req.query.before === undefined ? today : v.day(req.query.before, 'before');
   const limit = req.query.limit === undefined ? 20 : Number(req.query.limit);
   v.int(limit, 'limit', { min: 1, max: 100 });
   const cutoff = before < today ? before : today;
 
   const timeline = (
-    await query(`${DAYS_CTE} SELECT day FROM d ORDER BY day DESC LIMIT $3`, [req.user.id, cutoff, limit + 1])
+    await query(`${DAYS_CTE} SELECT day FROM d ORDER BY day DESC LIMIT $4`, [req.user.id, cutoff, tz, limit + 1])
   ).rows.map((r) => r.day);
   const nextBefore = timeline.length > limit ? timeline[limit - 1] : null;
   timeline.length = Math.min(timeline.length, limit);
@@ -115,7 +119,7 @@ routes.get('/memories', async (req, res) => {
          AND (date_part('month', day) = date_part('month', $2::date)
               OR date_part('year', day) = date_part('year', $2::date))
        ORDER BY day DESC LIMIT 50`,
-      [req.user.id, today]
+      [req.user.id, today, tz]
     )
   ).rows.map((r) => r.day);
 
@@ -124,10 +128,10 @@ routes.get('/memories', async (req, res) => {
   if (days.length) {
     const events = await loadEvents(
       req.user.id,
-      `e.kind IN ('plan', 'trip') AND (e.starts_at AT TIME ZONE 'UTC')::date = ANY($2::date[])`,
-      [days]
+      `e.kind IN ('plan', 'trip') AND (e.starts_at AT TIME ZONE $3)::date = ANY($2::date[])`,
+      [days, tz]
     );
-    for (const e of events) if (!e.busy) byDay.get(utcDay(e.starts_at))?.events.push(e);
+    for (const e of events) if (!e.busy) byDay.get(dayIn(tz, e.starts_at))?.events.push(e);
     const media = await query(
       `SELECT ${MEDIA_COLS} FROM media m WHERE m.day = ANY($2::date[]) AND ${mediaVisible('m', '$1')}
        ORDER BY m.created_at DESC, m.id DESC`,

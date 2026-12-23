@@ -175,18 +175,18 @@ test('media: sign, create, cover, delete', async () => {
 test('memories: past visible days only, on this day, paging', async () => {
   const me = await makeUser(adminToken, 'mem');
   const friend = await makeUser(adminToken, 'memf');
-  const now = new Date();
-  const today = now.toISOString().slice(0, 10);
-  const lastYear = `${now.getUTCFullYear() - 1}${today.slice(4)}`;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const year = Number(today.slice(0, 4));
+  const lastYear = `${year - 1}${today.slice(4)}`;
   const safeLastYear = lastYear.endsWith('02-29') ? lastYear.replace('02-29', '02-28') : lastYear;
   const at = (day, hh = '12') => `${day}T${hh}:00:00.000Z`;
 
   // Friend's visible plan last year, friend's private plan two years ago, and a hidden plan's media.
   const plan = (await api('POST', '/events', { token: friend.token, body: { title: 'Anniversary trip', kind: 'trip', visibility: 'everyone', starts_at: at(safeLastYear), ends_at: at(safeLastYear, '18') } })).body;
-  const hiddenDay = `${now.getUTCFullYear() - 2}-03-15`;
+  const hiddenDay = `${year - 2}-03-15`;
   const hidden = (await api('POST', '/events', { token: friend.token, body: { title: 'Secret plan', kind: 'plan', visibility: 'private', starts_at: at(hiddenDay), ends_at: at(hiddenDay, '18') } })).body;
   await api('POST', '/media', { token: friend.token, body: { day: hiddenDay, event_id: hidden.id, kind: 'photo', url: 'https://res.cloudinary.com/x/h.jpg', public_id: 'h' } });
-  const looseDay = `${now.getUTCFullYear() - 3}-06-01`;
+  const looseDay = `${year - 3}-06-01`;
   const loose = (await api('POST', '/media', { token: friend.token, body: { day: looseDay, kind: 'photo', url: 'https://res.cloudinary.com/x/l.jpg', public_id: 'l' } })).body;
   // Today and future content is not a memory.
   await api('POST', '/media', { token: friend.token, body: { day: today, kind: 'photo', url: 'https://res.cloudinary.com/x/t.jpg', public_id: 't' } });
@@ -215,6 +215,25 @@ test('memories: past visible days only, on this day, paging', async () => {
   assert.ok(page2.body.timeline[0].day < page1.body.timeline[0].day);
   assert.equal((await api('GET', '/memories?limit=0', { token: me.token })).status, 400);
   assert.equal((await api('GET', '/memories?before=yesterday', { token: me.token })).status, 400);
+});
+
+test('memories: days follow APP_TZ (IST), not UTC', async () => {
+  const u = await makeUser(adminToken, 'ist');
+  const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 4));
+  // 01:00 IST on Aug 15 is 19:30 UTC on Aug 14.
+  const istDay = `${year - 4}-08-15`;
+  const utcDay = `${year - 4}-08-14`;
+  const e = (await api('POST', '/events', {
+    token: u.token,
+    body: { title: 'Late night', kind: 'plan', visibility: 'private', starts_at: `${utcDay}T19:30:00.000Z`, ends_at: `${utcDay}T21:30:00.000Z` },
+  })).body;
+  const r = await api('GET', `/memories?before=${year - 4}-12-31&limit=100`, { token: u.token });
+  const days = r.body.timeline.filter((m) => m.events.some((x) => x.id === e.id)).map((m) => m.day);
+  assert.deepEqual(days, [istDay]);
+  assert.ok(!r.body.timeline.some((m) => m.day === utcDay && m.events.some((x) => x.id === e.id)));
+  // The day must also count as "before" in IST terms: before=Aug 15 excludes it.
+  const excl = await api('GET', `/memories?before=${istDay}&limit=100`, { token: u.token });
+  assert.ok(!excl.body.timeline.some((m) => m.events.some((x) => x.id === e.id)));
 });
 
 test('devices: register and remove', async () => {
