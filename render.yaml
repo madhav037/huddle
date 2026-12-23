@@ -9,6 +9,8 @@ services:
     startCommand: npm start
     healthCheckPath: /health
     envVars:
+      - key: APP_TZ
+        value: Asia/Kolkata
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
