@@ -1,5 +1,78 @@
-// STUB — owned by the native worker. Firebase Cloud Messaging (Android only;
-// iOS via AltStore has no push entitlement).
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import '../../core/api.dart';
+import '../../core/session.dart';
+
+/// Firebase Cloud Messaging, Android only (iOS via AltStore has no push
+/// entitlement). Never throws: without google-services.json it just logs.
 class PushService {
-  static Future<void> init() async {}
+  static bool _started = false;
+  static final _local = FlutterLocalNotificationsPlugin();
+  static const _channel = AndroidNotificationChannel('huddle', 'Huddle',
+      description: 'Plans, RSVPs and comments from your crew', importance: Importance.high);
+
+  static Future<void> init() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (Session.instance.user != null) return _start();
+    // Not logged in yet: register as soon as someone logs in.
+    void onSession() {
+      if (Session.instance.user == null) return;
+      Session.instance.removeListener(onSession);
+      _start();
+    }
+
+    Session.instance.addListener(onSession);
+  }
+
+  static Future<void> _start() async {
+    if (_started) return;
+    _started = true;
+    try {
+      await Firebase.initializeApp();
+      final fm = FirebaseMessaging.instance;
+      await fm.requestPermission(); // shows the Android 13+ prompt
+      await _local.initialize(
+          settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_huddle')));
+      await _local
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.createNotificationChannel(_channel);
+      FirebaseMessaging.onMessage.listen(_showForeground);
+      // Classic FCM tokens: the backend sends by token. FID registration (the replacement) needs a backend change.
+      // ignore: deprecated_member_use
+      fm.onTokenRefresh.listen(_register);
+      // ignore: deprecated_member_use
+      final token = await fm.getToken();
+      if (token != null) await _register(token);
+    } catch (e) {
+      _started = false; // e.g. no Firebase config in this build; try again next launch
+      debugPrint('Push disabled: $e');
+    }
+  }
+
+  static Future<void> _register(String token) async {
+    if (Session.instance.user == null) return;
+    try {
+      await Api.instance.post('/devices', {'token': token, 'platform': 'android'});
+    } catch (e) {
+      debugPrint('Device registration failed: $e');
+    }
+  }
+
+  /// FCM only shows notifications itself while the app is in the background.
+  static void _showForeground(RemoteMessage m) {
+    final n = m.notification;
+    if (n == null) return;
+    _local.show(
+      id: m.hashCode,
+      title: n.title,
+      body: n.body,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(_channel.id, _channel.name,
+            channelDescription: _channel.description, importance: Importance.high, priority: Priority.high),
+      ),
+    );
+  }
 }
