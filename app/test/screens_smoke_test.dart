@@ -1,0 +1,64 @@
+// Pumps the screens with fake data to catch layout overflows and exceptions.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:huddle/core/models.dart';
+import 'package:huddle/core/session.dart';
+import 'package:huddle/features/auth/login_screen.dart';
+import 'package:huddle/features/calendar/calendar_screen.dart';
+import 'package:huddle/features/calendar/day_screen.dart';
+import 'package:huddle/features/events/event_editor_screen.dart';
+
+void main() {
+  GoogleFonts.config.allowRuntimeFetching = false;
+  const me = User(id: 1, username: 'me', displayName: 'Madhu', color: '#E8553D', birthday: '2000-12-24');
+  final crew = [
+    me,
+    for (var i = 2; i <= 9; i++) User(id: i, username: 'u$i', displayName: 'Friend $i', color: '#2F6FDE', statusText: 'free tonight'),
+  ];
+  final day = DateTime(2026, 12, 24);
+  final events = [
+    EventView(id: 1, ownerId: 1, startsAt: DateTime(2026, 12, 24, 18), endsAt: DateTime(2026, 12, 24, 21), allDay: false, busy: false, title: 'Dinner with a very long name that wraps'),
+    EventView(id: 2, ownerId: 2, startsAt: DateTime(2026, 12, 24, 19), endsAt: DateTime(2026, 12, 24, 20), allDay: false, busy: true),
+    EventView(id: 3, ownerId: 1, startsAt: DateTime(2026, 12, 24, 19), endsAt: DateTime(2026, 12, 24, 19, 15), allDay: false, busy: false, title: 'Call'),
+    EventView(id: 4, ownerId: 3, startsAt: DateTime(2026, 12, 23), endsAt: DateTime(2026, 12, 27), allDay: true, busy: false, title: 'Goa', kind: 'trip'),
+    EventView(id: 5, ownerId: 4, startsAt: DateTime(2026, 12, 24), endsAt: DateTime(2026, 12, 25), allDay: true, busy: true),
+  ];
+
+  setUp(() {
+    Session.instance.user = me;
+    Session.instance.members = crew;
+  });
+
+  Future<void> pump(WidgetTester tester, Widget w) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: w));
+    await tester.pump(const Duration(seconds: 6)); // past the "waking" timer
+  }
+
+  testWidgets('day view lays out columns, all-day row and birthdays', (tester) async {
+    await pump(tester, DayScreen(day: day, events: events));
+    expect(find.text('Busy'), findsNWidgets(2));
+    expect(find.text('Goa'), findsOneWidget);
+    expect(find.text('Madhu’s birthday'), findsOneWidget);
+    await tester.tap(find.text("Who's free?"));
+    await tester.pumpAndSettle();
+    // 18:00–23:00: me (dinner) and 2 (busy) are out, 3 (trip) and 4 (all-day busy) too.
+    Finder inSheet(String t) => find.descendant(of: find.byType(BottomSheet), matching: find.text(t));
+    expect(inSheet('Friend 5'), findsOneWidget);
+    for (final busy in ['Madhu (you)', 'Friend 2', 'Friend 3', 'Friend 4']) {
+      expect(inSheet(busy), findsNothing);
+    }
+  });
+
+  testWidgets('calendar, editor and login render', (tester) async {
+    await pump(tester, const CalendarScreen());
+    expect(find.text('Everyone'), findsOneWidget);
+    await pump(tester, EventEditorScreen(initialDay: day, kind: 'plan'));
+    expect(find.text("Who's in?"), findsOneWidget);
+    await pump(tester, const LoginScreen());
+    expect(find.text('Ask your admin for an account.'), findsOneWidget);
+  });
+}
