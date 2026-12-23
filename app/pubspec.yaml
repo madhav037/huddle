@@ -38,6 +38,8 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   google_fonts: ^8.2.1
   intl: ^0.20.3
+  image_picker: ^1.2.4
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:

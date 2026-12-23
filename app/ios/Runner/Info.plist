@@ -66,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Huddle uses the camera so you can add photos and short videos to a day.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Huddle records sound with your short videos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Huddle lets you pick photos and videos to add to a day.</string>
 </dict>
 </plist>
