@@ -28,12 +28,6 @@
 	<string>Huddle reads your phone calendars so your friends can see when you're busy.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Huddle reads your phone calendars so your friends can see when you're busy.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Pick photos and videos to add to a day in Huddle.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Take photos and videos to add to a day in Huddle.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Record sound with videos you add to Huddle.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -76,5 +70,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Huddle uses the camera so you can add photos and short videos to a day.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Huddle records sound with your short videos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Huddle lets you pick photos and videos to add to a day.</string>
 </dict>
 </plist>
