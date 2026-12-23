@@ -1,0 +1,13 @@
+name: keepalive
+# Render free web services sleep after 15 idle minutes; /health does not touch the DB so Neon can still scale to zero.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: ${{ vars.API_URL != '' }}
+    steps:
+      - run: curl -fsS --max-time 90 "${{ vars.API_URL }}/health" || true
