@@ -76,7 +76,15 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cleanup that needs the old token (unregister push, clear widget). Errors are ignored.
+  final List<Future<void> Function()> beforeLogout = [];
+
   Future<void> logout() async {
+    for (final hook in beforeLogout) {
+      try {
+        await hook();
+      } catch (_) {}
+    }
     Api.instance.token = null;
     user = null;
     members = [];

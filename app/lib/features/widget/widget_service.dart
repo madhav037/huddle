@@ -13,13 +13,25 @@ import '../../core/theme.dart';
 /// what GET /events already returned to this viewer: busy blocks stay "Busy".
 class WidgetService {
   static const _androidProvider = 'com.huddle.huddle.HuddleWidgetProvider';
+  static bool _hooked = false;
 
   /// Called by the calendar after it loads events the viewer can see.
   static Future<void> update(List<EventView> visibleEvents) async {
     // Android only: an iOS widget extension would cost a free Apple ID one of its 3 AltStore app slots.
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_hooked) {
+      _hooked = true;
+      Session.instance.beforeLogout.add(() => _save(const []));
+    }
+    // Only my own events and plans I'm invited to: friends' busy blocks would crowd it out.
+    final me = Session.instance.user?.id;
+    final mine = visibleEvents.where((e) => e.ownerId == me || (me != null && e.isAttendee(me))).toList();
+    await _save(widgetItems(mine, DateTime.now(), Session.instance.colorOf));
+  }
+
+  static Future<void> _save(List<Map<String, Object?>> items) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      final items = widgetItems(visibleEvents, DateTime.now(), Session.instance.colorOf);
       await HomeWidget.saveWidgetData<String>('items', jsonEncode(items));
       await HomeWidget.updateWidget(qualifiedAndroidName: _androidProvider);
     } catch (e) {

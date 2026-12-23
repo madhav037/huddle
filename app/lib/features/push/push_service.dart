@@ -10,6 +10,8 @@ import '../../core/session.dart';
 /// entitlement). Never throws: without google-services.json it just logs.
 class PushService {
   static bool _started = false;
+  static bool _hooked = false;
+  static String? _token;
   static final _local = FlutterLocalNotificationsPlugin();
   static const _channel = AndroidNotificationChannel('huddle', 'Huddle',
       description: 'Plans, RSVPs and comments from your crew', importance: Importance.high);
@@ -46,13 +48,27 @@ class PushService {
       // ignore: deprecated_member_use
       final token = await fm.getToken();
       if (token != null) await _register(token);
+      if (!_hooked) {
+        _hooked = true;
+        Session.instance.beforeLogout.add(_signOut);
+      }
     } catch (e) {
       _started = false; // e.g. no Firebase config in this build; try again next launch
       debugPrint('Push disabled: $e');
     }
   }
 
+  /// Stop pushes to this phone for the old account, then wait for the next login.
+  static Future<void> _signOut() async {
+    final t = _token;
+    _token = null;
+    _started = false;
+    if (t != null) await Api.instance.delete('/devices', {'token': t});
+    Future(init); // runs after logout has cleared the user
+  }
+
   static Future<void> _register(String token) async {
+    _token = token;
     if (Session.instance.user == null) return;
     try {
       await Api.instance.post('/devices', {'token': token, 'platform': 'android'});
