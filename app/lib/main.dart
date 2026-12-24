@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_shell.dart';
 import 'core/session.dart';
 import 'core/theme.dart';
+import 'core/wake_gate.dart';
 import 'features/auth/login_screen.dart';
 import 'features/push/push_service.dart';
 
@@ -23,6 +24,7 @@ class HuddleApp extends StatelessWidget {
       builder: (context, _) => MaterialApp(
         title: 'ETP',
         debugShowCheckedModeBanner: false,
+        builder: (context, child) => WakeGate(child: child!),
         theme: HuddleTheme.light(),
         home: Session.instance.user == null ? const LoginScreen() : const AppShell(),
       ),
