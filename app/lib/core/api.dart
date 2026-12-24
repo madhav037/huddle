@@ -51,7 +51,13 @@ class Api {
     } on Exception {
       throw ApiException(0, "Can't reach the server. Check your connection and try again.");
     }
-    final decoded = res.body.isEmpty ? null : jsonDecode(res.body);
+    dynamic decoded;
+    try {
+      decoded = res.body.isEmpty ? null : jsonDecode(res.body);
+    } on FormatException {
+      decoded = null; // e.g. Render's HTML page while the server wakes up
+      if (res.statusCode < 300) throw ApiException(res.statusCode, 'The server sent a bad response. Try again.');
+    }
     if (res.statusCode >= 200 && res.statusCode < 300) return decoded;
     if (res.statusCode == 401 && token != null) onUnauthorized?.call();
     final msg = decoded is Map && decoded['error'] is String ? decoded['error'] as String : 'Something went wrong (${res.statusCode})';

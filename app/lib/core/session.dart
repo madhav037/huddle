@@ -38,12 +38,11 @@ class Session extends ChangeNotifier {
     Api.instance.token = t;
     final cached = await _storage.read(key: _userKey);
     if (cached != null) user = User.fromJson(jsonDecode(cached) as Map<String, dynamic>);
-    try {
-      await refresh();
-    } on ApiException catch (e) {
+    // Don't block app start on the network: Render's free server can take a minute to wake.
+    refresh().catchError((Object e) async {
       // Offline or server waking up: keep the cached user; screens retry.
-      if (e.status == 401) await logout();
-    }
+      if (e is ApiException && e.status == 401) await logout();
+    });
   }
 
   Future<void> login(String username, String password) async {
