@@ -21,7 +21,7 @@ class HuddleApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: Session.instance,
       builder: (context, _) => MaterialApp(
-        title: 'Huddle',
+        title: 'ETP',
         debugShowCheckedModeBanner: false,
         theme: HuddleTheme.light(),
         home: Session.instance.user == null ? const LoginScreen() : const AppShell(),

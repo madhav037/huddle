@@ -13,7 +13,7 @@ class PushService {
   static bool _hooked = false;
   static String? _token;
   static final _local = FlutterLocalNotificationsPlugin();
-  static const _channel = AndroidNotificationChannel('huddle', 'Huddle',
+  static const _channel = AndroidNotificationChannel('huddle', 'ETP',
       description: 'Plans, RSVPs and comments from your crew', importance: Importance.high);
 
   static Future<void> init() async {

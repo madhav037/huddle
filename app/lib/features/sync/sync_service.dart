@@ -72,7 +72,7 @@ class SyncService {
 class SyncDenied implements Exception {
   const SyncDenied();
   @override
-  String toString() => 'Huddle needs calendar access. Allow it in Settings and try again.';
+  String toString() => 'ETP needs calendar access. Allow it in Settings and try again.';
 }
 
 /// Maps device events to the /events/sync payload. Cancelled events are

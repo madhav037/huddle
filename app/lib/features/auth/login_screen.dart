@@ -69,9 +69,11 @@ class _LoginScreenState extends State<LoginScreen> {
               constraints: const BoxConstraints(maxWidth: 420),
               child: AutofillGroup(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('Huddle', style: HuddleTheme.display(76)),
+                  Image.asset('assets/logo.png', height: 150, alignment: Alignment.centerLeft),
+                  const SizedBox(height: 8),
+                  Text('ETP', style: HuddleTheme.display(76)),
                   const SizedBox(height: 10),
-                  const Text('Your crew’s calendar.', style: TextStyle(fontSize: 18, color: Palette.inkSoft)),
+                  const Text('Exam time pass. The crew’s calendar.', style: TextStyle(fontSize: 18, color: Palette.inkSoft)),
                   const SizedBox(height: 40),
                   TextField(
                     controller: _username,

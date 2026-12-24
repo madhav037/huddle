@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Huddle</string>
+	<string>ETP</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Huddle</string>
+	<string>ETP</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -25,9 +25,9 @@
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Huddle reads your phone calendars so your friends can see when you're busy.</string>
+	<string>ETP reads your phone calendars so your friends can see when you're busy.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Huddle reads your phone calendars so your friends can see when you're busy.</string>
+	<string>ETP reads your phone calendars so your friends can see when you're busy.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -71,10 +71,10 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Huddle uses the camera so you can add photos and short videos to a day.</string>
+	<string>ETP uses the camera so you can add photos and short videos to a day.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Huddle records sound with your short videos.</string>
+	<string>ETP records sound with your short videos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Huddle lets you pick photos and videos to add to a day.</string>
+	<string>ETP lets you pick photos and videos to add to a day.</string>
 </dict>
 </plist>

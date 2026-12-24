@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="Huddle"
+        android:label="ETP"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

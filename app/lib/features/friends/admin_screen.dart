@@ -46,7 +46,7 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   Future<void> _showCredentials(String username, String password) {
-    final text = 'Huddle login\nUsername: $username\nPassword: $password';
+    final text = 'ETP login\nUsername: $username\nPassword: $password';
     return showDialog(
       context: context,
       barrierDismissible: false,
