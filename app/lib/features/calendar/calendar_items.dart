@@ -139,14 +139,14 @@ class ItemTile extends StatelessWidget {
         ),
       EventItem(:final event) => (
           _when(event),
-          event.busy ? 'Busy' : (event.title ?? ''),
+          event.busy ? '${Session.instance.nameOf(event.ownerId)} is busy' : (event.title ?? ''),
           event.busy
-              ? Session.instance.nameOf(event.ownerId)
+              ? 'Details kept secret'
               : [
                   if (event.ownerId != Session.instance.user?.id) Session.instance.nameOf(event.ownerId),
                   ?event.location,
                 ].join(' · '),
-          event.busy ? const _Swatch(hatched: true) : _Swatch(color: eventColor(event)),
+          event.busy ? const _Swatch(hatched: true, bar: true) : _Swatch(color: eventColor(event), bar: true),
         ),
     };
     final repeat = item is EventItem && (item as EventItem).event.repeat != null;
@@ -195,11 +195,13 @@ class _Swatch extends StatelessWidget {
   final IconData? icon;
   final Color? iconColor;
   final bool hatched;
-  const _Swatch({this.color, this.icon, this.iconColor, this.hatched = false});
+  final bool bar; // events: a tall colour bar instead of a square
+  const _Swatch({this.color, this.icon, this.iconColor, this.hatched = false, this.bar = false});
   @override
   Widget build(BuildContext context) => Container(
-        width: 28,
-        height: 28,
+        width: bar ? 8 : 28,
+        height: bar ? 38 : 28,
+        margin: bar ? const EdgeInsets.symmetric(horizontal: 10) : null,
         decoration: BoxDecoration(
           color: color,
           borderRadius: BorderRadius.circular(8),
@@ -208,7 +210,7 @@ class _Swatch extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(7),
           child: hatched
-              ? const CustomPaint(painter: HatchPainter(), size: Size.square(28))
+              ? const CustomPaint(painter: HatchPainter(), size: Size(28, 38))
               : (icon == null ? null : Icon(icon, size: 16, color: iconColor)),
         ),
       );
@@ -221,4 +223,50 @@ String dayHeading(DateTime day) {
   if (day == today) return 'Today · $base';
   if (day == addDays(today, 1)) return 'Tomorrow · $base';
   return base;
+}
+
+/// Free-o-meter tile colours, few free -> most free (see freeLevel).
+const freeShades = [Color(0xFFEDE5D6), Color(0xFFCFE0CC), Color(0xFF8DBB98), Color(0xFF3E8E5E)];
+const freeGreenText = Color(0xFF2F6E48); // "8 of 10 free" on white: 6:1, the tile green is only 4:1
+
+/// Overlapping avatars, "+N" past [max].
+class FaceStack extends StatelessWidget {
+  final List<int> ids;
+  final double size;
+  final int max;
+  const FaceStack(this.ids, {super.key, this.size = 30, this.max = 6});
+  @override
+  Widget build(BuildContext context) {
+    final shown = ids.take(max).toList();
+    final extra = ids.length - shown.length;
+    final step = size * 0.62;
+    final count = shown.length + (extra > 0 ? 1 : 0);
+    if (count == 0) return const SizedBox.shrink();
+    return Semantics(
+      label: ids.map(Session.instance.nameOf).join(', '),
+      excludeSemantics: true,
+      child: SizedBox(
+        width: size + step * (count - 1),
+        height: size,
+        child: Stack(children: [
+          for (var i = 0; i < shown.length; i++) Positioned(left: i * step, child: Avatar(shown[i], size: size)),
+          if (extra > 0)
+            Positioned(
+              left: shown.length * step,
+              child: Container(
+                width: size,
+                height: size,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Palette.paperDeep,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Palette.ink, width: 1.5),
+                ),
+                child: Text('+$extra', style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w800)),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
 }
