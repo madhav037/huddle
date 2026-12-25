@@ -11,7 +11,9 @@ import '../events/event_editor_screen.dart';
 import '../events/ui.dart';
 import '../media/media_strip.dart';
 import 'calendar_math.dart';
-import 'calendar_screen.dart';
+import 'calendar_data.dart';
+import 'calendar_items.dart';
+import 'holidays.dart';
 import 'free_finder.dart';
 
 /// One day: a column per member so you can see who's free when.
@@ -73,6 +75,7 @@ class _DayScreenState extends State<DayScreen> {
         if (e.allDay && busyIds(e).any(ids.contains)) e,
     ];
     final birthdays = birthdaysOn(visible, widget.day);
+    final holiday = holidayOn(widget.day);
     return Scaffold(
       appBar: AppBar(
         title: Text(DateFormat('EEE d MMM').format(widget.day)),
@@ -100,10 +103,12 @@ class _DayScreenState extends State<DayScreen> {
             content: Text('Couldn’t refresh: $_error'),
             actions: [TextButton(onPressed: _refresh, child: const Text('Try again'))],
           ),
-        if (allDay.isNotEmpty || birthdays.isNotEmpty)
+        if (allDay.isNotEmpty || birthdays.isNotEmpty || holiday != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Wrap(spacing: 8, runSpacing: 8, children: [
+              if (holiday != null)
+                SizedBox(height: 36, child: IntrinsicWidth(child: ItemBar(HolidayItem(holiday), height: 36))),
               for (final b in birthdays) _birthdayTag(b),
               for (final e in allDay)
                 // Owner's avatar sits outside the slab, so "Busy" stays the only text on it.

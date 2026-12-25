@@ -149,7 +149,8 @@ List<ReminderTarget> reminderTargets(List<EventView> events, int me, DateTime no
         ? DateTime(e.startsAt.year, e.startsAt.month, e.startsAt.day - (lead.inHours >= 24 ? 1 : 0), 9)
         : e.startsAt.subtract(lead);
     if (!at.isAfter(now)) continue;
-    final id = Object.hash(e.id, e.startsAt.millisecondsSinceEpoch) & 0x7fffffff;
+    // Stable across launches (Object.hash isn't), so unchanged reminders keep their ids.
+    final id = (e.id * 2654435761 + e.startsAt.millisecondsSinceEpoch ~/ 60000) & 0x7fffffff;
     if (!seen.add(id)) continue;
     final when = e.allDay
         ? (lead.inHours >= 24 ? 'Tomorrow' : 'Today')

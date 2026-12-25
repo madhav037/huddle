@@ -1,29 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../events/event_detail_screen.dart';
 import '../events/event_editor_screen.dart';
 import '../events/ui.dart';
 import '../profile/profile_screen.dart';
-import '../widget/widget_service.dart';
+import 'agenda_view.dart';
+import 'calendar_data.dart';
+import 'calendar_items.dart';
 import 'calendar_math.dart';
 import 'day_screen.dart';
+import 'month_view.dart';
+import 'search_screen.dart';
+import 'time_grid_view.dart';
 
-/// Everyone's events for [from, to), as the viewer may see them.
-Future<List<EventView>> fetchEvents(DateTime from, DateTime to) async {
-  String q(DateTime d) => Uri.encodeQueryComponent(d.toUtc().toIso8601String());
-  final list = await Api.instance.get('/events?from=${q(from)}&to=${q(to)}') as List;
-  return list.map((j) => EventView.fromJson(j as Map<String, dynamic>)).toList();
-}
+export 'calendar_data.dart' show fetchEvents, crew;
 
-/// Me first, then the rest of the crew.
-List<User> crew() {
-  final s = Session.instance;
-  return [if (s.user != null) s.user!, ...s.members.where((m) => m.id != s.user?.id)];
-}
+const _viewNames = {
+  CalView.month: 'Month',
+  CalView.week: 'Week',
+  CalView.threeDay: '3 days',
+  CalView.day: 'Day',
+  CalView.agenda: 'Agenda',
+};
+const _viewIcons = {
+  CalView.month: Icons.calendar_view_month_rounded,
+  CalView.week: Icons.calendar_view_week_rounded,
+  CalView.threeDay: Icons.view_week_outlined,
+  CalView.day: Icons.calendar_view_day_rounded,
+  CalView.agenda: Icons.view_agenda_outlined,
+};
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -32,143 +42,260 @@ class CalendarScreen extends StatefulWidget {
 }
 
 class _CalendarScreenState extends State<CalendarScreen> {
-  static const _basePage = 1200; // months either side to swipe through
-  static const _cellHeight = 64.0;
-  final _base = DateTime(DateTime.now().year, DateTime.now().month);
-  late final _pager = PageController(initialPage: _basePage);
+  static const _prefKey = 'calendar_view';
+  static const _basePage = 10000; // swipe this far either way
+  final _data = CalendarData();
+  CalView _view = CalView.month;
+  DateTime _base = dateOnly(DateTime.now()); // the date page _basePage shows
   int _page = _basePage;
+  PageController _pager = PageController(initialPage: _basePage);
   DateTime _selected = dateOnly(DateTime.now());
   int? _only; // null = everyone, else one member's id
+  int _jumps = 0; // part of the PageView key: a jump always rebuilds it at _basePage
 
-  final _events = <int, List<EventView>>{}; // by page
-  final _errors = <int, Object>{};
-  final _loading = <int>{};
-
-  DateTime _monthOf(int page) => DateTime(_base.year, _base.month + page - _basePage);
+  DateTime get _anchor => shiftPeriod(_view, _base, _page - _basePage);
 
   @override
   void initState() {
     super.initState();
-    eventsChanged.addListener(_reloadAll);
-    _load(_page);
+    _data.addListener(_rebuild);
+    eventsChanged.addListener(_data.clear);
+    // Session.restore leaves members empty if the server was asleep at start.
+    if (Session.instance.members.isEmpty) Session.instance.refreshMembers().ignore();
+    _restoreView();
   }
 
   @override
   void dispose() {
-    eventsChanged.removeListener(_reloadAll);
+    _data.removeListener(_rebuild);
+    eventsChanged.removeListener(_data.clear);
     _pager.dispose();
     super.dispose();
   }
 
-  void _reloadAll() {
-    _events.clear();
-    _load(_page);
+  void _rebuild() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _load(int page) async {
-    setState(() {
-      _loading.add(page);
-      _errors.remove(page);
-    });
-    final start = gridStart(_monthOf(page));
-    // Session.restore leaves members empty if the server was asleep at start.
-    if (Session.instance.members.isEmpty) Session.instance.refreshMembers().ignore();
+  Future<void> _restoreView() async {
     try {
-      final events = await fetchEvents(start, addDays(start, 42));
-      if (!mounted) return;
-      setState(() => _events[page] = events);
-      WidgetService.update(events);
-    } catch (e) {
-      if (mounted) setState(() => _errors[page] = e);
-    } finally {
-      if (mounted) setState(() => _loading.remove(page));
+      final name = (await SharedPreferences.getInstance()).getString(_prefKey);
+      final v = CalView.values.where((v) => v.name == name).firstOrNull;
+      if (v != null && mounted) _setView(v, save: false);
+    } catch (_) {
+      // No prefs (tests, odd platforms): keep Month.
     }
+  }
+
+  /// Show [day] in the current view, starting a fresh pager there.
+  void _jump(DateTime day, {CalView? view}) {
+    final old = _pager;
+    setState(() {
+      _view = view ?? _view;
+      _base = dateOnly(day);
+      _selected = dateOnly(day);
+      _page = _basePage;
+      _jumps++;
+      _pager = PageController(initialPage: _basePage);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  void _setView(CalView v, {bool save = true}) {
+    _jump(v == CalView.agenda ? DateTime.now() : _selected, view: v); // agenda starts today
+    if (save) SharedPreferences.getInstance().then((p) => p.setString(_prefKey, v.name)).ignore();
+  }
+
+  void _onPage(int p) {
+    setState(() {
+      _page = p;
+      final (from, to) = _view == CalView.month
+          ? (_anchor, DateTime(_anchor.year, _anchor.month + 1))
+          : periodRange(_view, _anchor);
+      final today = dateOnly(DateTime.now());
+      _selected = !today.isBefore(from) && today.isBefore(to) ? today : from;
+    });
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _selected,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (d != null) _jump(d);
   }
 
   List<User> _visible() => [for (final m in crew()) if (_only == null || m.id == _only) m];
 
-  Future<void> _openDay(DateTime day) async {
-    setState(() => _selected = day);
-    await Navigator.push(context, MaterialPageRoute(
-      builder: (_) => DayScreen(day: day, events: _events[_page], onlyUserId: _only),
+  void _open(EventView e) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id)));
+
+  // shortcut: the editor takes a day only; the slot's time rides along in initialDay
+  // for when the editor learns to read it.
+  void _newAt(DateTime at) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => EventEditorScreen(initialDay: at)));
+
+  void _byPerson(DateTime day) {
+    final from = dateOnly(day), to = addDays(day, 1);
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => DayScreen(day: day, events: _data.loadedIn(from, to) ? _data.eventsIn(from, to) : null, onlyUserId: _only),
     ));
+  }
+
+  Future<void> _refresh(DateTime from, DateTime to) {
+    Session.instance.refreshMembers().ignore(); // fresh live statuses too
+    return _data.refresh(from, to);
+  }
+
+  Widget? _status(DateTime from, DateTime to) {
+    final err = _data.errorIn(from, to);
+    if (err != null) return ErrorStrip(error: err, onRetry: () => _data.retry(from, to));
+    if (_data.loadingIn(from, to) && !_data.loadedIn(from, to)) return const LoadingStrip();
+    return null;
+  }
+
+  String _title() {
+    final a = _anchor;
+    final now = DateTime.now();
+    switch (_view) {
+      case CalView.month:
+        return DateFormat(a.year == now.year ? 'MMMM' : 'MMM yyyy').format(a);
+      case CalView.day:
+        return DateFormat(a.year == now.year ? 'EEE d MMM' : 'd MMM yyyy').format(a);
+      case CalView.agenda:
+        return 'Coming up';
+      case CalView.week || CalView.threeDay:
+        final end = addDays(a, daysShown(_view) - 1);
+        final left = DateFormat(a.month == end.month ? 'd' : 'd MMM').format(a);
+        return '$left – ${DateFormat('d MMM').format(end)}';
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final me = Session.instance.user;
-    final month = _monthOf(_page);
     return ListenableBuilder(
       listenable: Session.instance,
-      builder: (context, _) => Scaffold(
-        appBar: AppBar(
-          toolbarHeight: 64,
-          title: Text.rich(TextSpan(children: [
-            TextSpan(text: DateFormat('MMMM').format(month), style: HuddleTheme.display(34)),
-            if (month.year != DateTime.now().year)
-              TextSpan(text: '  ${month.year}', style: HuddleTheme.display(20, color: Palette.inkSoft)),
-          ])),
-          actions: [
-            IconButton(
-              tooltip: 'Previous month',
-              icon: const Icon(Icons.chevron_left_rounded),
-              onPressed: () => _pager.previousPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
-            ),
-            IconButton(
-              tooltip: 'Next month',
-              icon: const Icon(Icons.chevron_right_rounded),
-              onPressed: () => _pager.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
-            ),
-            if (me != null)
-              IconButton(
-                tooltip: 'Your profile',
-                icon: Avatar(me.id, size: 34),
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
-              ),
-            const SizedBox(width: 8),
-          ],
-        ),
-        floatingActionButton: FloatingActionButton.extended(
-          backgroundColor: Palette.ink,
-          foregroundColor: Palette.paper,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          onPressed: () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => EventEditorScreen(initialDay: _selected))),
-          icon: const Icon(Icons.add_rounded),
-          label: Text('New on ${DateFormat('d MMM').format(_selected)}'),
-        ),
-        body: RefreshIndicator(
-          color: Palette.ink,
-          onRefresh: () {
-            Session.instance.refreshMembers().ignore(); // fresh live statuses too
-            return _load(_page);
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 96),
-            children: [
-              _filterChips(),
-              const SizedBox(height: 8),
-              _weekdayRow(),
-              SizedBox(
-                height: _cellHeight * 6,
-                child: PageView.builder(
-                  controller: _pager,
-                  onPageChanged: (p) {
-                    setState(() => _page = p);
-                    if (!_events.containsKey(p)) _load(p);
-                  },
-                  itemBuilder: (_, p) => _monthGrid(p),
+      builder: (context, _) {
+        final me = Session.instance.user;
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 64,
+            titleSpacing: 8,
+            title: Semantics(
+              button: true,
+              label: 'Jump to a date',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: _pickDate,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(_title(), style: HuddleTheme.display(30)),
+                      ),
+                    ),
+                    const Icon(Icons.expand_more_rounded, color: Palette.inkSoft),
+                  ]),
                 ),
               ),
-              if (_errors[_page] != null)
-                ErrorRetry(error: _errors[_page]!, onRetry: () => _load(_page))
-              else if (_loading.contains(_page) && !_events.containsKey(_page))
-                const Center(child: Loading()),
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Today',
+                icon: const Icon(Icons.today_rounded),
+                onPressed: () => _jump(DateTime.now()),
+              ),
+              IconButton(
+                tooltip: 'Search',
+                icon: const Icon(Icons.search_rounded),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())),
+              ),
+              PopupMenuButton<CalView>(
+                tooltip: 'Change view',
+                icon: Icon(_viewIcons[_view]),
+                color: Palette.paper,
+                initialValue: _view,
+                onSelected: _setView,
+                itemBuilder: (_) => [
+                  for (final v in CalView.values)
+                    PopupMenuItem(
+                      value: v,
+                      child: Row(children: [
+                        Icon(_viewIcons[v], color: Palette.ink),
+                        const SizedBox(width: 12),
+                        Text(_viewNames[v]!, style: TextStyle(fontWeight: v == _view ? FontWeight.w800 : FontWeight.w500)),
+                      ]),
+                    ),
+                ],
+              ),
+              if (me != null)
+                IconButton(
+                  tooltip: 'Your profile',
+                  icon: Avatar(me.id, size: 32),
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
+                ),
+              const SizedBox(width: 4),
             ],
           ),
-        ),
-      ),
+          floatingActionButton: FloatingActionButton.extended(
+            backgroundColor: Palette.ink,
+            foregroundColor: Palette.paper,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            onPressed: () => _newAt(_selected),
+            icon: const Icon(Icons.add_rounded),
+            label: Text('New on ${DateFormat('d MMM').format(_selected)}'),
+          ),
+          body: Column(children: [
+            _filterChips(),
+            const SizedBox(height: 6),
+            Expanded(
+              child: _view == CalView.agenda
+                  ? AgendaView(
+                      key: ValueKey((_base, _jumps)), start: _base, data: _data, visible: _visible(), everyone: _only == null, onOpen: _open)
+                  : PageView.builder(
+                      key: ValueKey((_view, _base, _jumps)),
+                      controller: _pager,
+                      onPageChanged: _onPage,
+                      itemBuilder: (_, p) => _pageFor(p),
+                    ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _pageFor(int page) {
+    final anchor = shiftPeriod(_view, _base, page - _basePage);
+    final (from, to) = periodRange(_view, anchor);
+    _data.ensure(from, to);
+    final spans = collectItems(_data.eventsIn(from, to), _visible(), from, to, everyone: _only == null);
+    if (_view == CalView.month) {
+      return MonthPage(
+        month: anchor,
+        spans: spans,
+        selected: _selected,
+        onSelect: (d) => setState(() => _selected = d),
+        onOpen: _open,
+        onByPerson: _byPerson,
+        onRefresh: () => _refresh(from, to),
+        status: _status(from, to),
+      );
+    }
+    return TimeGridPage(
+      start: from,
+      days: daysShown(_view),
+      spans: spans,
+      onOpen: _open,
+      onNewAt: _newAt,
+      onOpenDay: (d) => _view == CalView.day ? _byPerson(d) : _jump(d, view: CalView.day),
+      onByPerson: _view == CalView.day ? _byPerson : null,
+      onRefresh: () => _refresh(from, to),
+      status: _status(from, to),
     );
   }
 
@@ -182,8 +309,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             showCheckmark: false,
             selected: _only == id,
             selectedColor: Palette.ink,
-            labelStyle: TextStyle(
-                color: _only == id ? Palette.paper : Palette.ink, fontWeight: FontWeight.w700),
+            labelStyle: TextStyle(color: _only == id ? Palette.paper : Palette.ink, fontWeight: FontWeight.w700),
             materialTapTargetSize: MaterialTapTargetSize.padded,
             onSelected: (_) => setState(() => _only = id),
           ),
@@ -196,89 +322,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
         if (me != null) chip('Me', me.id, dot: me.colorValue),
         for (final m in crew().skip(me == null ? 0 : 1)) chip(m.displayName, m.id, dot: m.colorValue),
       ]),
-    );
-  }
-
-  Widget _weekdayRow() => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(children: [
-          for (final d in const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
-            Expanded(
-              child: Center(
-                child: Text(d, style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600, fontSize: 12)),
-              ),
-            ),
-        ]),
-      );
-
-  Widget _monthGrid(int page) {
-    final month = _monthOf(page);
-    final start = gridStart(month);
-    final events = _events[page] ?? const <EventView>[];
-    final visible = _visible();
-    final today = dateOnly(DateTime.now());
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Column(children: [
-        for (var w = 0; w < 6; w++)
-          Expanded(
-            child: Row(children: [
-              for (var d = 0; d < 7; d++)
-                Expanded(child: _dayCell(addDays(start, w * 7 + d), month, today, events, visible)),
-            ]),
-          ),
-      ]),
-    );
-  }
-
-  Widget _dayCell(DateTime day, DateTime month, DateTime today, List<EventView> events, List<User> visible) {
-    final busy = <int>{for (final e in events) if (occursOn(e, day)) ...busyIds(e)};
-    final dots = [for (final m in visible) if (busy.contains(m.id)) m];
-    final inMonth = day.month == month.month;
-    final isToday = day == today;
-    final isSelected = day == _selected && !isToday;
-    final names = dots.map((m) => m.displayName).join(', ');
-    return Semantics(
-      button: true,
-      label: '${DateFormat('EEEE d MMMM').format(day)}${dots.isEmpty ? '' : ', busy: $names'}',
-      excludeSemantics: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _openDay(day),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(children: [
-            Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: isToday ? Palette.ink : null,
-                shape: BoxShape.circle,
-                border: isSelected ? Border.all(color: Palette.ink, width: 1.5) : null,
-              ),
-              child: Text('${day.day}',
-                  style: HuddleTheme.display(17,
-                      weight: FontWeight.w700,
-                      color: isToday ? Palette.paper : (inMonth ? Palette.ink : Palette.busy))),
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 2,
-              runSpacing: 2,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final m in dots.take(8))
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(color: m.colorValue, shape: BoxShape.circle),
-                  ),
-              ],
-            ),
-          ]),
-        ),
-      ),
     );
   }
 }

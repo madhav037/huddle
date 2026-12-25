@@ -149,9 +149,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           case OtaStatus.INSTALLATION_DONE:
             _downloading = false;
             _installing = true;
-          case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
-            _downloading = false;
-            _error = _unknownAppsHelp;
           default:
             _downloading = false;
             _error = "The download didn't finish. Check your connection and try again.";
@@ -166,10 +163,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       }
     });
   }
-
-  static const _unknownAppsHelp =
-      "Android needs your OK to install updates from ETP. In the screen it shows, turn on "
-      "\"Allow from this source\", come back, and tap Update again.";
 
   Future<void> _openAltStore() async {
     final link = Uri.parse('altstore://source?url=${Uri.encodeComponent(altStoreSourceUrl)}');

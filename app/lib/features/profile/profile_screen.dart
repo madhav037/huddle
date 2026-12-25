@@ -7,6 +7,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../friends/common.dart';
 import '../reminders/reminder_tile.dart';
+import '../requests/feature_requests_screen.dart';
 import '../sync/sync_settings_tile.dart';
 import '../update/update_tile.dart';
 
@@ -128,6 +129,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SyncSettingsTile(),
           const ReminderSettingTile(),
           const UpdateCheckTile(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            minTileHeight: 56,
+            leading: const Icon(Icons.lightbulb_outline_rounded, color: Palette.ink),
+            title: const Text('Request a feature', style: TextStyle(fontSize: 16)),
+            subtitle: const Text('Tell us what would make ETP better'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FeatureRequestsScreen())),
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             minTileHeight: 56,
