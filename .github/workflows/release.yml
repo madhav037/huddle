@@ -9,6 +9,8 @@ permissions:
 
 env:
   API_URL: ${{ vars.API_URL }}
+  # Release tag v0.1.N == app build number N, so the in-app update check can compare them.
+  VERSION_ARGS: --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }}
 
 jobs:
   android:
@@ -33,7 +35,7 @@ jobs:
           fi
           if [ -n "$GSJSON" ]; then printf '%s' "$GSJSON" > android/app/google-services.json; fi
       - run: flutter pub get
-      - run: flutter build apk --release --dart-define=API_URL=$API_URL
+      - run: flutter build apk --release $VERSION_ARGS --dart-define=API_URL=$API_URL
       - run: mv build/app/outputs/flutter-apk/app-release.apk huddle.apk
       - uses: actions/upload-artifact@v4
         with: { name: android, path: app/huddle.apk }
@@ -50,27 +52,73 @@ jobs:
           PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
         run: if [ -n "$PLIST" ]; then printf '%s' "$PLIST" > ios/Runner/GoogleService-Info.plist; fi
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign --dart-define=API_URL=$API_URL
+      - run: flutter build ios --release --no-codesign $VERSION_ARGS --dart-define=API_URL=$API_URL
       - name: Package unsigned IPA
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr huddle.ipa Payload
+      - name: AltStore source (versions and permissions read from the built app, so they always match)
+        env:
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, plistlib
+          info = plistlib.load(open('build/ios/iphoneos/Runner.app/Info.plist', 'rb'))
+          repo, run = os.environ['REPO'], os.environ['RUN']
+          icon = f'https://raw.githubusercontent.com/{repo}/main/docs/logo.png'
+          ipa = f'https://github.com/{repo}/releases/download/v0.1.{run}/huddle.ipa'
+          size = os.path.getsize('huddle.ipa')
+          date = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+          desc = 'Our crew\'s private shared calendar: see who is free, plan meetups and trips, and keep the memories.'
+          app = {
+              'name': 'ETP', 'bundleIdentifier': info['CFBundleIdentifier'], 'developerName': 'ETP crew',
+              'subtitle': 'Our shared calendar', 'localizedDescription': desc, 'iconURL': icon, 'category': 'social',
+              'versions': [{
+                  'version': info['CFBundleShortVersionString'], 'buildVersion': info['CFBundleVersion'],
+                  'date': date, 'downloadURL': ipa, 'size': size, 'minOSVersion': '15.0',
+              }],
+              'appPermissions': {
+                  'entitlements': [],
+                  'privacy': {k: v for k, v in info.items() if k.endswith('UsageDescription')},
+              },
+              # Older AltStore versions read these app-level fields instead of versions[].
+              'version': info['CFBundleShortVersionString'], 'versionDate': date, 'downloadURL': ipa, 'size': size,
+          }
+          source = {'name': 'ETP', 'identifier': 'com.huddle.app.source', 'subtitle': 'Updates for ETP',
+                    'iconURL': icon, 'website': f'https://github.com/{repo}', 'apps': [app], 'news': []}
+          json.dump(source, open('altstore-source.json', 'w'), indent=2)
+          print(json.dumps(source, indent=2))
+          PY
       - uses: actions/upload-artifact@v4
-        with: { name: ios, path: app/huddle.ipa }
+        with:
+          name: ios
+          path: |
+            app/huddle.ipa
+            app/altstore-source.json
 
   publish:
     needs: [android, ios]
     if: github.ref == 'refs/heads/main'  # branch runs only produce workflow artifacts
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Release notes (commits since the last release)
+        run: |
+          prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          git log ${prev:+$prev..}HEAD --no-merges --pretty='- %s' | head -15 > notes.md
+          cat notes.md
       - uses: actions/download-artifact@v4
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
-          name: Huddle build ${{ github.run_number }}
+          name: ETP 0.1.${{ github.run_number }}
+          body_path: notes.md
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: |
             android/huddle.apk
             ios/huddle.ipa
+            ios/altstore-source.json

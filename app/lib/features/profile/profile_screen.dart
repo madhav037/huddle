@@ -6,8 +6,10 @@ import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../friends/common.dart';
+import '../reminders/reminder_tile.dart';
 import '../requests/feature_requests_screen.dart';
 import '../sync/sync_settings_tile.dart';
+import '../update/update_tile.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -125,6 +127,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 32),
           const Divider(),
           const SyncSettingsTile(),
+          const ReminderSettingTile(),
+          const UpdateCheckTile(),
           ListTile(
             contentPadding: EdgeInsets.zero,
             minTileHeight: 56,
