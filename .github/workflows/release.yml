@@ -1,9 +1,7 @@
 name: release
 # Builds a signed Android APK and an unsigned iOS IPA (for AltStore) and attaches both to a GitHub Release.
+# Manual only: the admin runs it from the Actions tab when a batch of features is ready.
 on:
-  push:
-    branches: [main]
-    paths: ['app/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
