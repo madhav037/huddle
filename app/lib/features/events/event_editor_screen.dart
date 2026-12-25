@@ -66,6 +66,17 @@ import 'ui.dart';
 String visibilityFor({required bool secret, bool groups = false}) =>
     !secret ? 'everyone' : (groups ? 'lists' : 'private');
 
+/// Start/end for a new item. A tapped calendar slot (initialDay with a time)
+/// gives a one-hour event; a plain day (or none) defaults to 19:00–21:00.
+(DateTime, DateTime) initialSlot(DateTime? initialDay, [DateTime? now]) {
+  final d = initialDay ?? now ?? DateTime.now();
+  if (initialDay != null && (d.hour != 0 || d.minute != 0)) {
+    final s = DateTime(d.year, d.month, d.day, d.hour, d.minute);
+    return (s, s.add(const Duration(hours: 1)));
+  }
+  return (DateTime(d.year, d.month, d.day, 19), DateTime(d.year, d.month, d.day, 21));
+}
+
 // Pops with the saved EventView (or null when cancelled or deleted).
 // kind: 'event' | 'plan' | 'trip'
 class EventEditorScreen extends StatefulWidget {
@@ -109,10 +120,11 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
     } else {
       _kind = widget.kind;
       _allDay = _kind == 'trip';
-      _startDay = dateOnly(widget.initialDay ?? DateTime.now());
-      _endDay = _kind == 'trip' ? addDays(_startDay, 2) : _startDay;
-      _startTime = const TimeOfDay(hour: 19, minute: 0);
-      _endTime = const TimeOfDay(hour: 21, minute: 0);
+      final (start, end) = initialSlot(widget.initialDay);
+      _startDay = dateOnly(start);
+      _endDay = _kind == 'trip' ? addDays(_startDay, 2) : dateOnly(end);
+      _startTime = TimeOfDay.fromDateTime(start);
+      _endTime = TimeOfDay.fromDateTime(end);
     }
     _loadLists();
   }

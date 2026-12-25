@@ -178,7 +178,7 @@ class _OnThisDay extends StatelessWidget {
                       ? openMediaViewer(context, m.media, 0)
                       : ev != null
                           ? Navigator.of(context)
-                              .push(MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: ev.id)))
+                              .push(MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: ev.id, occurrenceStart: ev.startsAt, occurrenceEnd: ev.endsAt)))
                           : null,
                   child: Container(
                     width: 170,
@@ -273,7 +273,7 @@ class _EventSlab extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: inkSide),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id))),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id, occurrenceStart: e.startsAt, occurrenceEnd: e.endsAt))),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
