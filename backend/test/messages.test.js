@@ -126,3 +126,26 @@ test('rules: fire for matching people, once per cooldown, daytime only', async (
     cap.restore();
   }
 });
+
+test('scheduler runs off app requests; a due pop-up shows on the same app start', async () => {
+  const { enableScheduler } = await import('../src/routes/messages.js');
+  const u = await makeUser(adminToken, 'sched');
+  const ins = (style) =>
+    db.query(
+      `INSERT INTO messages (title, body, style, user_ids, send_at) VALUES ('Due', 'now', $1, $2, now() - interval '1 minute') RETURNING id`,
+      [style, [u.id]]
+    );
+  const pop = (await ins('popup')).rows[0].id;
+  const pops = (await api('GET', '/messages/popups', { token: u.token })).body;
+  assert.deepEqual(pops.map((m) => m.id), [pop]);
+
+  const plain = (await ins('push')).rows[0].id;
+  enableScheduler();
+  await api('GET', '/me', { token: u.token }); // any signed-in request kicks the scheduler
+  let sentAt = null;
+  for (let i = 0; i < 40 && !sentAt; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    sentAt = (await db.query('SELECT sent_at FROM messages WHERE id = $1', [plain])).rows[0].sent_at;
+  }
+  assert.ok(sentAt, 'went out without anyone calling sendDue');
+});

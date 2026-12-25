@@ -124,6 +124,23 @@ export async function tick(now) {
   }
 }
 
+// Runs off people using the app (at most once a minute) instead of a timer, so the
+// free Neon database can still suspend when nobody's around. shortcut: scheduled
+// messages and rules go out when someone next opens the app, not at the exact minute.
+let schedulerOn = false;
+let lastKick = 0;
+export function enableScheduler() {
+  schedulerOn = true;
+  lastKick = 0;
+}
+export function kickScheduler(req, res, next) {
+  if (schedulerOn && Date.now() - lastKick > 60_000) {
+    lastKick = Date.now();
+    tick().catch((err) => console.error('scheduler failed:', err.message));
+  }
+  next();
+}
+
 // ---- admin: messages -----------------------------------------------------
 
 routes.get('/admin/messages', requireAdmin, async (req, res) => {
@@ -213,6 +230,7 @@ routes.delete('/admin/rules/:id', requireAdmin, async (req, res) => {
 /** My unseen pop-ups from the last 30 days, oldest first, with {name} filled in. */
 routes.get('/messages/popups', async (req, res) => {
   const me = req.user;
+  await sendDue(); // a scheduled pop-up that just came due shows on this app start, not the next
   const { rows } = await query(
     `SELECT m.id, m.title, m.body, m.sent_at FROM messages m
      WHERE m.style = 'popup' AND m.sent_at IS NOT NULL AND m.sent_at > now() - interval '30 days'

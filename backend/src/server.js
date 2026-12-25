@@ -3,7 +3,7 @@ import { migrate } from './db.js';
 import { bootstrapAdmin } from './users.js';
 import { initPush } from './push.js';
 import { appTz, dayIn } from './routes/media.js';
-import { tick } from './routes/messages.js';
+import { enableScheduler, tick } from './routes/messages.js';
 
 if (!process.env.JWT_SECRET) {
   console.error('JWT_SECRET is not set');
@@ -24,8 +24,6 @@ console.log((await initPush()) ? 'push enabled' : 'push disabled (FIREBASE_SERVI
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => console.log(`huddle api listening on ${port}`));
 
-// Scheduled messages and rules. shortcut: only runs while the free server is awake, so a
-// message can go out late if nobody opens the app; an external cron pinging /health fixes that.
-const runTick = () => tick().catch((err) => console.error('scheduler failed:', err.message));
-runTick();
-setInterval(runTick, 60_000);
+// Scheduled messages and rules: once at boot, then off app requests (see kickScheduler).
+enableScheduler();
+tick().catch((err) => console.error('scheduler failed:', err.message));

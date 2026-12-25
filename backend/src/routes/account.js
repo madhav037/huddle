@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { kickScheduler } from './messages.js';
 import { query } from '../db.js';
 import {
   USER_COLS, meUser, publicUser, adminUser, hashPassword, checkPassword, signToken, requireAuth, requireAdmin,
@@ -35,7 +36,7 @@ publicRoutes.post('/auth/login', async (req, res) => {
   res.json({ token: signToken(user), user: meUser(user) });
 });
 
-routes.use(requireAuth);
+routes.use(requireAuth, kickScheduler); // every signed-in request can run due messages/rules
 
 routes.get('/me', (req, res) => res.json(meUser(req.user)));
 
