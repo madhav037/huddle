@@ -27,6 +27,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
 
   List<Comment>? _comments;
   Object? _commentsError;
+  bool _locked = false; // server refused comments: invitee hasn't said Going yet
   final _commentText = TextEditingController();
 
   String get _path => '/events/${widget.eventId}';
@@ -63,8 +64,14 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     setState(() => _commentsError = null);
     try {
       final list = await Api.instance.get('$_path/comments') as List;
-      if (mounted) setState(() => _comments = list.map((j) => Comment.fromJson(j as Map<String, dynamic>)).toList());
+      if (mounted) {
+        setState(() {
+          _locked = false;
+          _comments = list.map((j) => Comment.fromJson(j as Map<String, dynamic>)).toList();
+        });
+      }
     } catch (e) {
+      if (mounted && e is ApiException && e.status == 403) return setState(() => _locked = true);
       if (mounted && !(e is ApiException && e.status == 404)) setState(() => _commentsError = e);
     }
   }
@@ -204,7 +211,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
           onSelectionChanged: _busy
               ? null
               : (s) {
-                  if (s.isNotEmpty) _mutate('$_path/rsvp', {'rsvp': s.first});
+                  if (s.isNotEmpty) _mutate('$_path/rsvp', {'rsvp': s.first}).then((_) => _loadComments());
                 },
         ),
       ],
@@ -223,10 +230,15 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
             ),
           ),
       ],
-      _heading('Photos & clips'),
-      MediaStrip(eventId: e.id),
-      _heading('Chat'),
-      ..._commentsSection(),
+      if (_locked || mediaLocked(e, me)) ...[
+        _heading('Photos & chat'),
+        const _LockedNote(),
+      ] else ...[
+        _heading('Photos & clips'),
+        MediaStrip(eventId: e.id),
+        _heading('Chat'),
+        ..._commentsSection(),
+      ],
     ]);
   }
 
@@ -367,4 +379,32 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       ]),
     ];
   }
+}
+
+/// Invitees who haven't said Going don't get photos or chat on attendee-only events.
+/// (For group-shared events the server's 403 on comments decides.)
+bool mediaLocked(EventView e, int? me) {
+  if (me == null || e.ownerId == me || e.visibility != 'private') return false;
+  final r = e.rsvpOf(me);
+  return r == 'pending' || r == 'maybe';
+}
+
+class _LockedNote extends StatelessWidget {
+  const _LockedNote();
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Palette.paperDeep,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Palette.ink, width: 1.5),
+        ),
+        child: const Row(children: [
+          Icon(Icons.lock_outline_rounded, color: Palette.ink),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text('Tap Going to see photos and chat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      );
 }

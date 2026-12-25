@@ -66,18 +66,36 @@ class User {
       );
 }
 
+/// A group (docs/api.md "Groups"). [memberIds] are accepted members, never the owner.
 class FriendList {
   final int id;
   final String name;
   final String? emoji;
   final List<int> memberIds;
-  const FriendList({required this.id, required this.name, this.emoji, required this.memberIds});
+  final int? ownerId;
+  final bool secret;
+  final List<int> pendingIds;
+  final String myStatus; // owner | accepted | pending
+  const FriendList({
+    required this.id,
+    required this.name,
+    this.emoji,
+    required this.memberIds,
+    this.ownerId,
+    this.secret = false,
+    this.pendingIds = const [],
+    this.myStatus = 'owner',
+  });
 
   factory FriendList.fromJson(Map<String, dynamic> j) => FriendList(
         id: j['id'] as int,
         name: j['name'] as String,
         emoji: j['emoji'] as String?,
         memberIds: (j['member_ids'] as List? ?? []).cast<int>(),
+        ownerId: j['owner_id'] as int?,
+        secret: (j['secret'] ?? false) as bool,
+        pendingIds: (j['pending_ids'] as List? ?? []).cast<int>(),
+        myStatus: (j['my_status'] ?? 'owner') as String,
       );
 }
 

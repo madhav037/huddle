@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../calendar/calendar_math.dart';
+import '../friends/groups.dart';
 import 'ui.dart';
 
 /// Builds the POST/PATCH body from the form. All-day events go out as local
@@ -59,6 +60,11 @@ import 'ui.dart';
     null
   );
 }
+
+/// Everything starts public. "Keep it secret" hides details (others see Busy);
+/// sharing with groups is a secret event that some groups can still see.
+String visibilityFor({required bool secret, bool groups = false}) =>
+    !secret ? 'everyone' : (groups ? 'lists' : 'private');
 
 // Pops with the saved EventView (or null when cancelled or deleted).
 // kind: 'event' | 'plan' | 'trip'
@@ -354,23 +360,29 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
             ]),
         ],
         _heading('Who can see it'),
-        RadioGroup<String>(
-          groupValue: _visibility,
-          onChanged: (v) => setState(() => _visibility = v!),
-          child: const Column(children: [
-            RadioListTile(contentPadding: EdgeInsets.zero, value: 'everyone', title: Text('Everyone')),
-            RadioListTile(contentPadding: EdgeInsets.zero, value: 'lists', title: Text('Some of my lists')),
-            RadioListTile(contentPadding: EdgeInsets.zero, value: 'private', title: Text('Only me')),
-          ]),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('Keep it secret', style: HuddleTheme.display(19, weight: FontWeight.w700)),
+          subtitle: Text(_kind == 'event'
+              ? 'Others just see you’re busy, no details.'
+              : 'Others just see you’re busy, no details. People you invite still see it.'),
+          value: _visibility != 'everyone',
+          activeThumbColor: Palette.paper,
+          activeTrackColor: Palette.ink,
+          onChanged: (v) => setState(() => _visibility = visibilityFor(secret: v)),
         ),
-        if (_visibility == 'lists') _listPicker(),
-        const Padding(
-          padding: EdgeInsets.only(top: 4),
-          child: Text(
-            'Anyone who can’t see it just sees you as “Busy” — no title, no details. Invited people always see it.',
-            style: TextStyle(color: Palette.inkSoft),
+        if (_visibility != 'everyone') ...[
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: Palette.ink,
+            title: const Text('Share with some groups instead', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('People in the groups you pick see the details too.'),
+            value: _visibility == 'lists',
+            onChanged: (v) => setState(() => _visibility = visibilityFor(secret: true, groups: v ?? false)),
           ),
-        ),
+          if (_visibility == 'lists') _listPicker(),
+        ],
         _heading('Colour'),
         _colorPicker(me),
         if (widget.existing != null) ...[
@@ -482,14 +494,17 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
   Widget _listPicker() {
     if (_listsError != null) return ErrorRetry(error: _listsError!, onRetry: _loadLists);
     if (_lists == null) return const Center(child: Loading());
-    if (_lists!.isEmpty) {
-      return const Text('You haven’t made any lists yet. Make one in Crew, then come back.',
+    final groups = pickableGroups(_lists!);
+    if (groups.isEmpty) {
+      return const Text('You’re not in any groups yet. Make one in Crew, then come back.',
           style: TextStyle(color: Palette.inkSoft));
     }
     return Wrap(spacing: 8, runSpacing: 8, children: [
-      for (final l in _lists!)
+      for (final l in groups)
         PickChip(
-          label: [?l.emoji, l.name].join(' '),
+          label: l.myStatus == 'owner' || l.ownerId == null
+              ? groupLabel(l)
+              : '${groupLabel(l)} · ${Session.instance.nameOf(l.ownerId!)}’s',
           selected: _listIds.contains(l.id),
           onSelected: (v) => setState(() => v ? _listIds.add(l.id) : _listIds.remove(l.id)),
         ),
