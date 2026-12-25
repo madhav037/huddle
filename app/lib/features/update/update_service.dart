@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
@@ -42,8 +41,11 @@ class ReleaseInfo {
 }
 
 class UpdateService {
-  static const _snoozeKey = 'update_snoozed_at';
-  static bool _checkedThisLaunch = false;
+  static AppLifecycleListener? _listener;
+  static BuildContext? _context;
+  static DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
+  static int? _dismissedBuild; // "Later" hides that build until the app is restarted
+  static bool _showing = false;
 
   static bool get supported =>
       !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
@@ -61,21 +63,31 @@ class UpdateService {
     return latest != null && latest.build > mine ? latest : null;
   }
 
-  /// At app start: quiet, non-blocking, at most one reminder a day after "Later".
+  /// At app start and whenever the app comes back to the foreground, so a new
+  /// release shows up without a cold restart. Quiet and non-blocking.
   static void checkOnStart(BuildContext context) {
-    if (!supported || _checkedThisLaunch) return;
-    _checkedThisLaunch = true;
-    Future.delayed(const Duration(seconds: 3), () async {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final snoozed = DateTime.fromMillisecondsSinceEpoch(prefs.getInt(_snoozeKey) ?? 0);
-        if (DateTime.now().difference(snoozed) < const Duration(days: 1)) return;
-        final r = await newerRelease();
-        if (r != null && context.mounted) await _show(context, r);
-      } catch (e) {
-        debugPrint('Update check skipped: $e'); // offline or rate-limited: try next launch
-      }
-    });
+    if (!supported) return;
+    _context = context; // latest shell, e.g. after logging out and back in
+    _listener ??= AppLifecycleListener(onResume: _checkLatest);
+    Future.delayed(const Duration(seconds: 3), _checkLatest);
+  }
+
+  static void _checkLatest() {
+    final c = _context;
+    if (c != null && c.mounted) _quietCheck(c);
+  }
+
+  static Future<void> _quietCheck(BuildContext context) async {
+    // GitHub allows 60 unauthenticated calls an hour per IP; 5 min apart is plenty.
+    if (_showing || DateTime.now().difference(_lastCheck) < const Duration(minutes: 5)) return;
+    _lastCheck = DateTime.now();
+    try {
+      final r = await newerRelease();
+      if (r == null || r.build == _dismissedBuild || !context.mounted) return;
+      await _show(context, r);
+    } catch (e) {
+      debugPrint('Update check skipped: $e'); // offline or rate-limited: try on next resume
+    }
   }
 
   /// From the Profile row: always answers, even "you're up to date".
@@ -95,10 +107,12 @@ class UpdateService {
   }
 
   static Future<void> _show(BuildContext context, ReleaseInfo r) async {
-    final updating = await showDialog<bool>(context: context, builder: (_) => _UpdateDialog(release: r));
-    if (updating != true) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_snoozeKey, DateTime.now().millisecondsSinceEpoch);
+    _showing = true;
+    try {
+      final updating = await showDialog<bool>(context: context, builder: (_) => _UpdateDialog(release: r));
+      if (updating != true) _dismissedBuild = r.build;
+    } finally {
+      _showing = false;
     }
   }
 }

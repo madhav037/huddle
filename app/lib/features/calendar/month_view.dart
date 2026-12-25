@@ -9,8 +9,8 @@ import 'calendar_items.dart';
 import 'calendar_math.dart';
 import 'free_finder.dart';
 
-/// Free-o-meter month: each day tile is shaded by how many of the crew are
-/// free that evening, with dots for my own plans; the selected day's card
+/// Month: each day tile gets darker the more of the crew are busy that
+/// evening, with a dot per event (following the person filter); the selected day's card
 /// sits under the grid.
 class MonthPage extends StatelessWidget {
   final DateTime month;
@@ -88,9 +88,9 @@ class MonthPage extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
-        Text(onlyUserId == null ? 'Friends free:  few' : 'Free tonight:  no', style: style),
+        Text(onlyUserId == null ? 'Friends busy:  few' : 'Busy tonight:  no', style: style),
         const SizedBox(width: 6),
-        for (final c in freeShades)
+        for (final c in busyShades)
           Container(
             width: 14,
             height: 14,
@@ -106,18 +106,18 @@ class MonthPage extends StatelessWidget {
   Widget _tile(DateTime day) {
     final counted = _counted;
     final free = freeTonight(counted, events, day).length;
-    final level = freeLevel(free, counted.length);
+    final level = busyLevel(free, counted.length);
     final inMonth = day.month == month.month;
     final isToday = day == dateOnly(DateTime.now());
     final isSelected = day == selected;
-    final me = Session.instance.user?.id;
-    final mine = [
-      for (final e in events)
-        if (!e.busy && me != null && busyIds(e).contains(me) && occursOn(e, day)) eventColor(e),
+    // Dots follow the person filter: everyone's events, or only the chosen person's.
+    final dots = [
+      for (final item in itemsOn(spans, day))
+        if (item is EventItem) item.event.busy ? Colors.white : eventColor(item.event),
     ];
     final fg = level == 3 ? Colors.white : Palette.ink;
     final label = '${DateFormat('EEEE d MMMM').format(day)}, $free of ${counted.length} free tonight'
-        '${mine.isEmpty ? '' : ', you have ${mine.length} on'}';
+        '${dots.isEmpty ? '' : ', ${dots.length} on'}';
     return Padding(
       padding: const EdgeInsets.all(_gap / 2),
       child: Semantics(
@@ -128,7 +128,7 @@ class MonthPage extends StatelessWidget {
         child: Opacity(
           opacity: inMonth ? 1 : 0.4,
           child: Material(
-            color: freeShades[level],
+            color: busyShades[level],
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
               side: isSelected
@@ -149,11 +149,11 @@ class MonthPage extends StatelessWidget {
                     Text('${day.day}', style: HuddleTheme.display(19, color: fg)),
                     const Spacer(),
                     Row(children: [
-                      for (final c in mine.take(3))
+                      for (final c in dots.take(3))
                         Container(
                           width: 7,
                           height: 7,
-                          margin: const EdgeInsets.only(right: 3),
+                          margin: const EdgeInsets.only(right: 2),
                           decoration: BoxDecoration(
                             color: c,
                             shape: BoxShape.circle,

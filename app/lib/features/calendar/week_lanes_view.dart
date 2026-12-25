@@ -82,7 +82,7 @@ class WeekLanesPage extends StatelessWidget {
           width: colW,
           child: Builder(builder: (context) {
             final free = freeTonight(crew, events, d).length;
-            final level = freeLevel(free, crew.length);
+            final level = busyLevel(free, crew.length);
             return Semantics(
               button: true,
               label: '${DateFormat('EEEE d MMMM').format(d)}, $free free tonight',
@@ -104,13 +104,14 @@ class WeekLanesPage extends StatelessWidget {
                           style: HuddleTheme.display(16, color: d == today ? Palette.paper : Palette.ink)),
                     ),
                     const SizedBox(height: 4),
-                    // Ink on the shades (even the darkest green, 4.6:1).
+                    // Ink on the light shades, white on the darkest.
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: freeShades[level], borderRadius: BorderRadius.circular(8)),
+                      decoration: BoxDecoration(color: busyShades[level], borderRadius: BorderRadius.circular(8)),
                       child: Text('$free free',
                           maxLines: 1,
-                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Palette.ink)),
+                          style: TextStyle(
+                              fontSize: 10.5, fontWeight: FontWeight.w800, color: level == 3 ? Colors.white : Palette.ink)),
                     ),
                   ]),
                 ),

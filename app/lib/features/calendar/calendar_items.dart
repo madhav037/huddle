@@ -225,8 +225,9 @@ String dayHeading(DateTime day) {
   return base;
 }
 
-/// Free-o-meter tile colours, few free -> most free (see freeLevel).
-const freeShades = [Color(0xFFEDE5D6), Color(0xFFCFE0CC), Color(0xFF8DBB98), Color(0xFF3E8E5E)];
+/// Day tile colours, light (everyone free) -> dark (most busy); see busyLevel.
+/// Ink text on 0-2, white on 3 (8:1).
+const busyShades = [Color(0xFFEDE5D6), Color(0xFFF3C8B6), Color(0xFFE08A6E), Color(0xFFB5432C)];
 const freeGreenText = Color(0xFF2F6E48); // "8 of 10 free" on white: 6:1, the tile green is only 4:1
 
 /// Overlapping avatars, "+N" past [max].

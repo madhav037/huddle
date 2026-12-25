@@ -15,6 +15,9 @@ List<User> freeMembers(List<User> members, List<EventView> events, DateTime star
 List<User> freeTonight(List<User> members, List<EventView> events, DateTime day) => freeMembers(
     members, events, DateTime(day.year, day.month, day.day, 18), DateTime(day.year, day.month, day.day, 23));
 
+/// Busy shade 0..3: the more of [total] busy tonight, the darker (a free day stays light).
+int busyLevel(int free, int total) => total <= 0 ? 0 : 3 - freeLevel(free, total);
+
 /// Free-o-meter shade 0..3 for [free] of [total]: >=80% 3, >=60% 2, >=40% 1, else 0.
 int freeLevel(int free, int total) {
   if (total <= 0) return 0;

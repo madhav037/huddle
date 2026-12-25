@@ -56,6 +56,8 @@ void main() {
   test('freeLevel thresholds', () {
     expect([for (final f in [10, 8, 7, 6, 4, 3, 0]) freeLevel(f, 10)], [3, 3, 2, 2, 1, 0, 0]);
     expect(freeLevel(0, 0), 0);
+    expect([for (final f in [10, 7, 4, 0]) busyLevel(f, 10)], [0, 1, 2, 3]);
+    expect(busyLevel(0, 0), 0);
   });
 
   group('bestGap', () {
