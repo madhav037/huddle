@@ -50,6 +50,7 @@ test('feature requests: create, list, permissions, pushes', async () => {
     assert.equal((await api('DELETE', `/feature-requests/${second.id}`, { token: adminToken })).status, 404);
     assert.equal((await api('PATCH', '/feature-requests/999999', { token: adminToken, body: { status: 'done' } })).status, 404);
   } finally {
+    await push.idle();
     push.send = realSend;
   }
 });
