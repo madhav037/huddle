@@ -14,7 +14,10 @@ import 'ui.dart';
 // Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: id)))
 class EventDetailScreen extends StatefulWidget {
   final int eventId;
-  const EventDetailScreen({super.key, required this.eventId});
+  // The tapped occurrence of a repeating event (the API returns the series' first one).
+  final DateTime? occurrenceStart;
+  final DateTime? occurrenceEnd;
+  const EventDetailScreen({super.key, required this.eventId, this.occurrenceStart, this.occurrenceEnd});
   @override
   State<EventDetailScreen> createState() => _EventDetailScreenState();
 }
@@ -183,7 +186,16 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(e.title ?? '', style: HuddleTheme.display(32, color: fg)),
           const SizedBox(height: 10),
-          Text(fmtRange(e), style: TextStyle(color: fg, fontSize: 16, fontWeight: FontWeight.w600)),
+          Text(occurrenceText(e, widget.occurrenceStart, widget.occurrenceEnd),
+              style: TextStyle(color: fg, fontSize: 16, fontWeight: FontWeight.w600)),
+          if (e.repeat != null) ...[
+            const SizedBox(height: 4),
+            Row(children: [
+              Icon(Icons.repeat_rounded, size: 16, color: fg),
+              const SizedBox(width: 6),
+              Flexible(child: Text(repeatText(e.repeat!), style: TextStyle(color: fg, fontSize: 14))),
+            ]),
+          ],
         ]),
       ),
       const SizedBox(height: 16),
@@ -407,4 +419,26 @@ class _LockedNote extends StatelessWidget {
           ),
         ]),
       );
+}
+
+/// Header time: the tapped occurrence for repeating events, else the event's own.
+String occurrenceText(EventView e, DateTime? start, DateTime? end) {
+  if (e.repeat == null || start == null) return fmtRange(e);
+  final occ = EventView(
+    id: e.id,
+    ownerId: e.ownerId,
+    startsAt: start,
+    endsAt: end ?? start.add(e.endsAt.difference(e.startsAt)),
+    allDay: e.allDay,
+    busy: false,
+  );
+  return fmtRange(occ);
+}
+
+/// "Repeats every week", "Repeats every 2 months until 3 Mar 2027".
+String repeatText(Repeat r) {
+  final unit = switch (r.freq) { 'daily' => 'day', 'weekly' => 'week', 'monthly' => 'month', _ => 'year' };
+  final every = r.interval <= 1 ? 'every $unit' : 'every ${r.interval} ${unit}s';
+  final until = r.until == null ? null : DateTime.tryParse(r.until!);
+  return 'Repeats $every${until == null ? '' : ' until ${DateFormat('d MMM y').format(until)}'}';
 }

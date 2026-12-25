@@ -53,7 +53,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _open(EventView e) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id)));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id, occurrenceStart: e.startsAt, occurrenceEnd: e.endsAt)));
 
   @override
   Widget build(BuildContext context) {

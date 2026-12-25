@@ -131,16 +131,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
   List<User> _visible() => [for (final m in crew()) if (_only == null || m.id == _only) m];
 
   void _open(EventView e) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id)));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id, occurrenceStart: e.startsAt, occurrenceEnd: e.endsAt)));
 
-  // shortcut: the editor takes a day only; the slot's time rides along in initialDay
-  // for when the editor learns to read it.
   void _newAt(DateTime at) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => EventEditorScreen(initialDay: at)));
 
-  /// A plan that evening (the editor starts new events at 19:00).
-  void _plan(DateTime day) => Navigator.push(context,
-      MaterialPageRoute(builder: (_) => EventEditorScreen(kind: 'plan', initialDay: DateTime(day.year, day.month, day.day, 19))));
+  /// A plan that evening: a plain day makes the editor default to 19:00–21:00.
+  void _plan(DateTime day) => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => EventEditorScreen(kind: 'plan', initialDay: dateOnly(day))));
 
   Future<void> _refresh(DateTime from, DateTime to) {
     Session.instance.refreshMembers().ignore(); // fresh live statuses too

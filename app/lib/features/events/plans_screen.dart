@@ -77,7 +77,7 @@ class _PlansScreenState extends State<PlansScreen> {
       Navigator.push(context, MaterialPageRoute(builder: (_) => EventEditorScreen(kind: kind)));
 
   void _open(EventView e) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id)));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id, occurrenceStart: e.startsAt, occurrenceEnd: e.endsAt)));
 
   @override
   Widget build(BuildContext context) {
