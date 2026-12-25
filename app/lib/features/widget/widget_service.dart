@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../reminders/reminder_service.dart';
 
 /// Pushes upcoming items to the home-screen widget. The widget only ever shows
 /// what GET /events already returned to this viewer: busy blocks stay "Busy".
@@ -17,6 +18,7 @@ class WidgetService {
 
   /// Called by the calendar after it loads events the viewer can see.
   static Future<void> update(List<EventView> visibleEvents) async {
+    ReminderService.reschedule(); // same moments: app start, each calendar load, after edits
     // Android only: an iOS widget extension would cost a free Apple ID one of its 3 AltStore app slots.
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     if (!_hooked) {

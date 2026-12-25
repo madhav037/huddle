@@ -5,6 +5,7 @@ import 'features/events/plans_screen.dart';
 import 'features/friends/crew_screen.dart';
 import 'features/memories/memories_screen.dart';
 import 'features/sync/sync_service.dart';
+import 'features/update/update_service.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -19,6 +20,7 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     SyncService.syncIfEnabled(); // background import from the phone's calendars
+    UpdateService.checkOnStart(context); // quiet; shows a dialog only if a newer release exists
   }
 
   @override
