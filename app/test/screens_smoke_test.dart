@@ -2,11 +2,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:huddle/core/models.dart';
 import 'package:huddle/core/session.dart';
 import 'package:huddle/features/auth/login_screen.dart';
 import 'package:huddle/features/calendar/calendar_screen.dart';
+import 'package:huddle/features/calendar/calendar_items.dart';
+import 'package:huddle/features/calendar/calendar_math.dart';
 import 'package:huddle/features/calendar/day_screen.dart';
+import 'package:huddle/features/calendar/month_view.dart';
+import 'package:huddle/features/calendar/time_grid_view.dart';
 import 'package:huddle/features/events/event_editor_screen.dart';
 
 void main() {
@@ -60,5 +65,35 @@ void main() {
     expect(find.text("Who's in?"), findsOneWidget);
     await pump(tester, const LoginScreen());
     expect(find.text('Ask your admin for an account.'), findsOneWidget);
+  });
+
+  testWidgets('every calendar view renders (API down -> error strip)', (tester) async {
+    for (final v in CalView.values) {
+      SharedPreferences.setMockInitialValues({'calendar_view': v.name});
+      await pump(tester, const CalendarScreen());
+      await tester.pump();
+      expect(find.text('Everyone'), findsOneWidget, reason: v.name);
+    }
+  });
+
+  testWidgets('month grid and week grid draw bars, chips and slabs', (tester) async {
+    Future<void> noop() async {}
+    final (mf, mt) = periodRange(CalView.month, day);
+    await pump(tester, Scaffold(
+      body: MonthPage(
+        month: DateTime(2026, 12), spans: collectItems(events, crew, mf, mt), selected: day,
+        onSelect: (_) {}, onOpen: (_) {}, onByPerson: (_) {}, onRefresh: noop),
+    ));
+    expect(find.text('Goa'), findsWidgets);
+    expect(find.text('Christmas'), findsOneWidget);
+    for (final days in [7, 3, 1]) {
+      final from = days == 7 ? DateTime(2026, 12, 21) : day;
+      await pump(tester, Scaffold(
+        body: TimeGridPage(
+          start: from, days: days, spans: collectItems(events, crew, from, addDays(from, days)),
+          onOpen: (_) {}, onNewAt: (_) {}, onOpenDay: (_) {}, onRefresh: noop, onByPerson: days == 1 ? (_) {} : null),
+      ));
+      expect(find.text('Goa'), findsOneWidget, reason: '$days days');
+    }
   });
 }

@@ -124,6 +124,8 @@ class EventView {
   final int commentCount;
   final String? coverUrl;
   final List<PollOption> pollOptions; // only on EventDetail
+  final Map<String, dynamic>? repeat; // {freq, interval?, until?}; null = one-off
+  final DateTime? seriesStart; // first occurrence's starts_at
 
   const EventView({
     required this.id,
@@ -145,6 +147,8 @@ class EventView {
     this.commentCount = 0,
     this.coverUrl,
     this.pollOptions = const [],
+    this.repeat,
+    this.seriesStart,
   });
 
   factory EventView.fromJson(Map<String, dynamic> j) => EventView(
@@ -171,6 +175,8 @@ class EventView {
         pollOptions: (j['poll_options'] as List? ?? [])
             .map((p) => PollOption.fromJson(p as Map<String, dynamic>))
             .toList(),
+        repeat: j['repeat'] as Map<String, dynamic>?,
+        seriesStart: _dtOrNull(j['series_start']),
       );
 
   bool isAttendee(int userId) => attendees.any((a) => a.userId == userId);
