@@ -1,7 +1,8 @@
 import '../../core/models.dart';
 
 // shortcut: static table, extend yearly (2026–2027 only). Eid dates follow the
-// expected moon sighting in India and can move by a day.
+// expected moon sighting in India and can move by a day. 2026 checked against the
+// central-government list; 2027 lunar dates are published estimates.
 const _holidays = <String, String>{
   '2026-01-26': 'Republic Day',
   '2026-02-15': 'Maha Shivaratri',
@@ -21,7 +22,7 @@ const _holidays = <String, String>{
   '2026-12-25': 'Christmas',
   '2027-01-26': 'Republic Day',
   '2027-03-10': 'Eid al-Fitr',
-  '2027-03-22': 'Holi',
+  '2027-03-23': 'Holi',
   '2027-03-26': 'Good Friday',
   '2027-05-17': 'Eid al-Adha',
   '2027-05-20': 'Buddha Purnima',

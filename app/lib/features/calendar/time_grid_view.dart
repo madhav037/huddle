@@ -61,13 +61,16 @@ class _TimeGridPageState extends State<TimeGridPage> {
   @override
   Widget build(BuildContext context) {
     final today = dateOnly(DateTime.now());
+    // A 22:00–01:00 party stays in the hour grid (clipped per day); only all-day
+    // items and events of a day or longer go on top.
+    bool onTop(EventView e) => e.allDay || e.endsAt.difference(e.startsAt) >= const Duration(hours: 24);
     final topRow = [
       for (final s in widget.spans)
-        if (s.$1 is! EventItem || (s.$1 as EventItem).event.allDay || isMultiDay((s.$1 as EventItem).event)) s,
+        if (s.$1 is! EventItem || onTop((s.$1 as EventItem).event)) s,
     ];
     final timed = [
       for (final s in widget.spans)
-        if (s.$1 case EventItem(:final event) when !event.allDay && !isMultiDay(event)) event,
+        if (s.$1 case EventItem(:final event) when !onTop(event)) event,
     ];
     final bars = layoutBars(topRow, widget.start, widget.days, _lanes);
     final laneCount = bars.bars.fold<int>(0, (m, b) => b.lane + 1 > m ? b.lane + 1 : m);

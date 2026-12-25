@@ -99,9 +99,9 @@ class CalendarData extends ChangeNotifier {
 
   /// Pull to refresh: refetch the months of [from, to) and wait for them.
   Future<void> refresh(DateTime from, DateTime to) async {
+    // Old data stays on screen until the new arrives; a failed refresh keeps it.
     final keys = _keys(from, to).toList();
     for (final k in keys) {
-      _months.remove(k);
       _errors.remove(k);
     }
     await Future.wait([for (final k in keys) if (!_loading.contains(k)) _fetch(k)]);

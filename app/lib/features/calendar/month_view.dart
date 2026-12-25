@@ -31,13 +31,17 @@ class MonthPage extends StatelessWidget {
     this.status,
   });
 
-  static const _rowH = 94.0, _numberH = 28.0, _barH = 17.0, _lanes = 3;
+  static const _numberH = 26.0, _barH = 15.0, _gap = 2.0, _moreH = 12.0;
 
   @override
   Widget build(BuildContext context) {
     final start = gridStart(month);
     final items = itemsOn(spans, selected);
-    return RefreshIndicator(
+    return LayoutBuilder(builder: (context, box) {
+      // Fit six rows and leave room for a status strip and the day list's heading.
+      final rowH = ((box.maxHeight - 170) / 6).clamp(62.0, 96.0);
+      final lanes = ((rowH - _numberH - _moreH) / (_barH + _gap)).floor().clamp(1, 3);
+      return RefreshIndicator(
       color: Palette.ink,
       onRefresh: onRefresh,
       child: ListView(
@@ -62,7 +66,7 @@ class MonthPage extends StatelessWidget {
             child: LayoutBuilder(builder: (context, box) {
               final cw = box.maxWidth / 7;
               return Column(children: [
-                for (var w = 0; w < 6; w++) _week(addDays(start, 7 * w), cw),
+                for (var w = 0; w < 6; w++) _week(addDays(start, 7 * w), cw, rowH, lanes),
               ]);
             }),
           ),
@@ -86,13 +90,14 @@ class MonthPage extends StatelessWidget {
         ],
       ),
     );
+    });
   }
 
-  Widget _week(DateTime weekStart, double cw) {
-    final layout = layoutBars(spans, weekStart, 7, _lanes);
+  Widget _week(DateTime weekStart, double cw, double rowH, int lanes) {
+    final layout = layoutBars(spans, weekStart, 7, lanes);
     final today = dateOnly(DateTime.now());
     return SizedBox(
-      height: _rowH,
+      height: rowH,
       child: Stack(children: [
         Row(children: [
           for (var c = 0; c < 7; c++) _cell(addDays(weekStart, c), today, layout.hidden[c], cw),
@@ -101,7 +106,7 @@ class MonthPage extends StatelessWidget {
           Positioned(
             left: b.startCol * cw + (b.clippedStart ? 0 : 2),
             width: (b.endCol - b.startCol + 1) * cw - (b.clippedStart ? 0 : 2) - (b.clippedEnd ? 0 : 2),
-            top: _numberH + b.lane * (_barH + 2),
+            top: _numberH + b.lane * (_barH + _gap),
             height: _barH,
             child: IgnorePointer(
               child: ItemBar(b.item, height: _barH, clippedStart: b.clippedStart, clippedEnd: b.clippedEnd),

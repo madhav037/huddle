@@ -51,6 +51,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   PageController _pager = PageController(initialPage: _basePage);
   DateTime _selected = dateOnly(DateTime.now());
   int? _only; // null = everyone, else one member's id
+  int _jumps = 0; // part of the PageView key: a jump always rebuilds it at _basePage
 
   DateTime get _anchor => shiftPeriod(_view, _base, _page - _basePage);
 
@@ -94,13 +95,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _base = dateOnly(day);
       _selected = dateOnly(day);
       _page = _basePage;
+      _jumps++;
       _pager = PageController(initialPage: _basePage);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
   void _setView(CalView v, {bool save = true}) {
-    _jump(_selected, view: v);
+    _jump(v == CalView.agenda ? DateTime.now() : _selected, view: v); // agenda starts today
     if (save) SharedPreferences.getInstance().then((p) => p.setString(_prefKey, v.name)).ignore();
   }
 
@@ -253,9 +255,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
             Expanded(
               child: _view == CalView.agenda
                   ? AgendaView(
-                      key: ValueKey(_base), start: _base, data: _data, visible: _visible(), everyone: _only == null, onOpen: _open)
+                      key: ValueKey((_base, _jumps)), start: _base, data: _data, visible: _visible(), everyone: _only == null, onOpen: _open)
                   : PageView.builder(
-                      key: ValueKey((_view, _base)),
+                      key: ValueKey((_view, _base, _jumps)),
                       controller: _pager,
                       onPageChanged: _onPage,
                       itemBuilder: (_, p) => _pageFor(p),
