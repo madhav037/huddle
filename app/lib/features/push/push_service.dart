@@ -5,6 +5,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../core/api.dart';
 import '../../core/session.dart';
+import '../notify/popup_service.dart';
 
 /// Firebase Cloud Messaging, Android only (iOS via AltStore has no push
 /// entitlement). Never throws: without google-services.json it just logs.
@@ -79,6 +80,10 @@ class PushService {
 
   /// FCM only shows notifications itself while the app is in the background.
   static void _showForeground(RemoteMessage m) {
+    if (m.data['style'] == 'popup') {
+      PopupService.check(); // the app is open: show the card instead of a notification
+      return;
+    }
     final n = m.notification;
     if (n == null) return;
     _local.show(

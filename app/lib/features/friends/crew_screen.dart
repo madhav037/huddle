@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../notify/notify_screen.dart';
 import '../requests/feature_requests_screen.dart';
 import 'admin_screen.dart';
 import 'common.dart';
@@ -165,6 +166,13 @@ class _CrewScreenState extends State<CrewScreen> {
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AdminScreen())),
                     icon: const Icon(Icons.manage_accounts_outlined),
                     label: const Text('Add and manage people'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifyScreen())),
+                    icon: const Icon(Icons.campaign_outlined),
+                    label: const Text('Send notifications'),
                   ),
                   const SizedBox(height: 10),
                   const FeatureRequestsRow(),

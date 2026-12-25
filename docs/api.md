@@ -152,3 +152,26 @@ new comment on a plan you're in, new poll option.
 `PATCH /feature-requests/:id` (admin only) `{status?, admin_note?}` → `FeatureRequest`. Pushes to the requester when status changes.
 `DELETE /feature-requests/:id` (requester or admin) → `{ok:true}`
 `FeatureRequest = { id, user_id, title, details|null, status: "new"|"planned"|"doing"|"done"|"declined", admin_note|null, created_at, updated_at }`
+
+## Admin notifications
+
+Admin only (`403` otherwise). Text may contain `{name}`, replaced with each recipient's display name.
+
+- `GET /admin/messages` → `Message[]`, newest first (max 100, includes rule-sent ones).
+- `POST /admin/messages` `{title (1-80), body (1-500), style?: "push"|"popup", user_ids?: int[]|null, send_at?: ISO|null}`.
+  `user_ids` null/absent = every active member except the sender. No `send_at` = send now (the response has `sent_at` set).
+- `DELETE /admin/messages/:id` cancels a scheduled message; `409` once it has gone out.
+- `GET /admin/rules`, `POST /admin/rules` `{kind: "no_events"|"no_posts", days (1-365), title, body, style?, user_ids?, active?}`,
+  `PATCH /admin/rules/:id` (any of those), `DELETE /admin/rules/:id`.
+  - `no_events`: nothing on their calendar (own events, or ones they're going to; phone-imported excluded) from now until `days` ahead.
+  - `no_posts`: no photo, video, comment or new event in the last `days` (accounts younger than that are skipped).
+  - A rule fires for a person at most once per `days`, only 10:00-21:00 in `APP_TZ`, checked every minute while the server is awake.
+
+`Message {id, title, body, style, user_ids, send_at, sent_at, rule_id, created_at}`;
+`Rule {id, kind, days, title, body, style, user_ids, active, created_at}`.
+
+Push data for these: `{message_id, style}`. `"popup"` messages are also stored for the app:
+
+- `GET /messages/popups` (any user) → my unseen pop-ups from the last 30 days, oldest first, `{id, title, body, sent_at}` with `{name}` filled in.
+  "Everyone" pop-ups sent before my account existed are not included.
+- `POST /messages/:id/seen` marks one seen.
