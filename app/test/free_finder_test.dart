@@ -47,4 +47,33 @@ void main() {
       expect(free([ev(3, DateTime(2026, 12, 24, 19), DateTime(2026, 12, 24, 20), busy: true)]), [1, 2]);
     });
   });
+
+  test('freeTonight looks at 18:00–23:00', () {
+    expect(freeTonight(crew, [ev(1, DateTime(2026, 12, 24, 22), DateTime(2026, 12, 24, 23, 30))], day).map((m) => m.id), [2, 3]);
+    expect(freeTonight(crew, [ev(1, DateTime(2026, 12, 24, 9), DateTime(2026, 12, 24, 17))], day).length, 3);
+  });
+
+  test('freeLevel thresholds', () {
+    expect([for (final f in [10, 8, 7, 6, 4, 3, 0]) freeLevel(f, 10)], [3, 3, 2, 2, 1, 0, 0]);
+    expect(freeLevel(0, 0), 0);
+  });
+
+  group('bestGap', () {
+    test('everyone free all day: a 4h window starting at 19:00', () {
+      final g = bestGap(crew, const [], day)!;
+      expect((g.start, g.end, g.free.length), (DateTime(2026, 12, 24, 19), DateTime(2026, 12, 24, 23), 3));
+    });
+
+    test('picks the window that keeps the most people', () {
+      final g = bestGap(crew, [
+        ev(1, DateTime(2026, 12, 24, 9), DateTime(2026, 12, 24, 19)),
+        ev(2, DateTime(2026, 12, 24, 22), DateTime(2026, 12, 25, 2)),
+      ], day)!;
+      expect((g.start, g.end, g.free.length), (DateTime(2026, 12, 24, 19), DateTime(2026, 12, 24, 22), 3));
+    });
+
+    test('null when nobody can meet', () {
+      expect(bestGap(crew, [ev(1, day, DateTime(2026, 12, 25), allDay: true), ev(2, day, DateTime(2026, 12, 25), allDay: true)], day), isNull);
+    });
+  });
 }

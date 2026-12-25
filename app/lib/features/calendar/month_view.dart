@@ -2,54 +2,61 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models.dart';
+import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../events/ui.dart';
 import 'calendar_items.dart';
 import 'calendar_math.dart';
+import 'free_finder.dart';
 
-/// One month: a 6-week grid with event chips (multi-day events as one bar
-/// across the days they span), then the selected day's list.
+/// Free-o-meter month: each day tile is shaded by how many of the crew are
+/// free that evening, with dots for my own plans; the selected day's card
+/// sits under the grid.
 class MonthPage extends StatelessWidget {
   final DateTime month;
-  final List<Span> spans; // for the whole 6-week grid
+  final List<EventView> events; // every loaded event of the 6-week grid
+  final List<Span> spans; // filtered items for the grid, for the day card
+  final List<User> crew; // who the shading counts
+  final int? onlyUserId; // person filter: shade by their free/busy
   final DateTime selected;
   final ValueChanged<DateTime> onSelect;
   final ValueChanged<EventView> onOpen;
-  final ValueChanged<DateTime> onByPerson;
+  final ValueChanged<DateTime> onPlan;
   final Future<void> Function() onRefresh;
-  final Widget? status; // loading / error strip
+  final Widget? status;
 
   const MonthPage({
     super.key,
     required this.month,
+    required this.events,
     required this.spans,
+    required this.crew,
     required this.selected,
     required this.onSelect,
     required this.onOpen,
-    required this.onByPerson,
+    required this.onPlan,
     required this.onRefresh,
+    this.onlyUserId,
     this.status,
   });
 
-  static const _numberH = 26.0, _barH = 15.0, _gap = 2.0, _moreH = 12.0;
+  static const _tileH = 58.0, _gap = 4.0;
+
+  List<User> get _counted => [for (final m in crew) if (onlyUserId == null || m.id == onlyUserId) m];
 
   @override
   Widget build(BuildContext context) {
     final start = gridStart(month);
-    final items = itemsOn(spans, selected);
-    return LayoutBuilder(builder: (context, box) {
-      // Fit six rows and leave room for a status strip and the day list's heading.
-      final rowH = ((box.maxHeight - 170) / 6).clamp(62.0, 96.0);
-      final lanes = ((rowH - _numberH - _moreH) / (_barH + _gap)).floor().clamp(1, 3);
-      return RefreshIndicator(
+    return RefreshIndicator(
       color: Palette.ink,
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 96),
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
+          _legend(),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: Row(children: [
               for (final d in const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
                 Expanded(
@@ -60,102 +67,164 @@ class MonthPage extends StatelessWidget {
                 ),
             ]),
           ),
-          const SizedBox(height: 4),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: LayoutBuilder(builder: (context, box) {
-              final cw = box.maxWidth / 7;
-              return Column(children: [
-                for (var w = 0; w < 6; w++) _week(addDays(start, 7 * w), cw, rowH, lanes),
-              ]);
-            }),
-          ),
-          ?status,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 8, 4),
-            child: Row(children: [
-              Expanded(child: Text(dayHeading(selected), style: HuddleTheme.display(20))),
-              TextButton.icon(
-                onPressed: () => onByPerson(selected),
-                icon: const Icon(Icons.view_column_outlined, color: Palette.ink),
-                label: const Text('By person', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
-              ),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Column(children: [
+              for (var w = 0; w < 6; w++)
+                Row(children: [
+                  for (var c = 0; c < 7; c++) Expanded(child: _tile(addDays(start, 7 * w + c))),
+                ]),
             ]),
           ),
-          if (items.isEmpty)
-            const EmptyNote('Nothing on', body: 'A free day. Make a plan?')
-          else
-            for (final item in items)
-              ItemTile(item, day: selected, onTap: item is EventItem ? () => onOpen(item.event) : null),
+          ?status,
+          _dayCard(),
         ],
       ),
     );
-    });
   }
 
-  Widget _week(DateTime weekStart, double cw, double rowH, int lanes) {
-    final layout = layoutBars(spans, weekStart, 7, lanes);
-    final today = dateOnly(DateTime.now());
-    return SizedBox(
-      height: rowH,
-      child: Stack(children: [
-        Row(children: [
-          for (var c = 0; c < 7; c++) _cell(addDays(weekStart, c), today, layout.hidden[c], cw),
-        ]),
-        for (final b in layout.bars)
-          Positioned(
-            left: b.startCol * cw + (b.clippedStart ? 0 : 2),
-            width: (b.endCol - b.startCol + 1) * cw - (b.clippedStart ? 0 : 2) - (b.clippedEnd ? 0 : 2),
-            top: _numberH + b.lane * (_barH + _gap),
-            height: _barH,
-            child: IgnorePointer(
-              child: ItemBar(b.item, height: _barH, clippedStart: b.clippedStart, clippedEnd: b.clippedEnd),
-            ),
+  Widget _legend() {
+    const style = TextStyle(color: Palette.inkSoft, fontSize: 12, fontWeight: FontWeight.w600);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
+        Text(onlyUserId == null ? 'Friends free:  few' : 'Free tonight:  no', style: style),
+        const SizedBox(width: 6),
+        for (final c in freeShades)
+          Container(
+            width: 14,
+            height: 14,
+            margin: const EdgeInsets.only(right: 3),
+            decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)),
           ),
+        const SizedBox(width: 3),
+        Text(onlyUserId == null ? 'most' : 'yes', style: style),
       ]),
     );
   }
 
-  Widget _cell(DateTime day, DateTime today, int hidden, double cw) {
+  Widget _tile(DateTime day) {
+    final counted = _counted;
+    final free = freeTonight(counted, events, day).length;
+    final level = freeLevel(free, counted.length);
     final inMonth = day.month == month.month;
-    final isToday = day == today;
+    final isToday = day == dateOnly(DateTime.now());
     final isSelected = day == selected;
-    final count = itemsOn(spans, day).length;
-    return SizedBox(
-      width: cw,
+    final me = Session.instance.user?.id;
+    final mine = [
+      for (final e in events)
+        if (!e.busy && me != null && busyIds(e).contains(me) && occursOn(e, day)) eventColor(e),
+    ];
+    final fg = level == 3 ? Colors.white : Palette.ink;
+    final label = '${DateFormat('EEEE d MMMM').format(day)}, $free of ${counted.length} free tonight'
+        '${mine.isEmpty ? '' : ', you have ${mine.length} on'}';
+    return Padding(
+      padding: const EdgeInsets.all(_gap / 2),
       child: Semantics(
         button: true,
         selected: isSelected,
-        label: '${DateFormat('EEEE d MMMM').format(day)}, ${count == 0 ? 'nothing on' : '$count items'}',
+        label: label,
         excludeSemantics: true,
-        child: InkWell(
-          onTap: () => onSelect(day),
-          child: Container(
-            decoration: BoxDecoration(
-              color: isSelected ? Palette.paperDeep : null,
-              border: const Border(top: BorderSide(color: Palette.line)),
+        child: Opacity(
+          opacity: inMonth ? 1 : 0.4,
+          child: Material(
+            color: freeShades[level],
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: isSelected
+                  ? const BorderSide(color: Palette.ink, width: 2)
+                  : isToday
+                      ? const BorderSide(color: Palette.tomato, width: 2)
+                      : BorderSide.none,
             ),
-            child: Column(children: [
-              const SizedBox(height: 3),
-              Container(
-                width: 24,
-                height: 24,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: isToday ? Palette.ink : null, shape: BoxShape.circle),
-                child: Text('${day.day}',
-                    style: HuddleTheme.display(14,
-                        weight: FontWeight.w700,
-                        color: isToday ? Palette.paper : (inMonth ? Palette.ink : Palette.busy))),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => onSelect(day),
+              child: SizedBox(
+                height: _tileH,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(7, 5, 5, 6),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    // 19px bold counts as large text, so white on the darkest green passes.
+                    Text('${day.day}', style: HuddleTheme.display(19, color: fg)),
+                    const Spacer(),
+                    Row(children: [
+                      for (final c in mine.take(3))
+                        Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.only(right: 3),
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Palette.ink, width: 1),
+                          ),
+                        ),
+                    ]),
+                  ]),
+                ),
               ),
-              const Spacer(),
-              if (hidden > 0)
-                Text('+$hidden',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Palette.inkSoft)),
-              const SizedBox(height: 1),
-            ]),
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _dayCard() {
+    final counted = _counted;
+    final free = freeTonight(counted, events, selected);
+    final items = itemsOn(spans, selected);
+    final String freeText;
+    if (onlyUserId != null) {
+      final name = Session.instance.nameOf(onlyUserId!);
+      freeText = free.isEmpty ? '$name is busy tonight' : '$name is free tonight';
+    } else {
+      freeText = free.isEmpty ? 'Nobody’s free tonight' : '${free.length} of ${counted.length} free tonight';
+    }
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+      padding: const EdgeInsets.fromLTRB(0, 18, 0, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Palette.ink, width: 1.5),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(DateFormat('EEE d MMM').format(selected), style: HuddleTheme.display(26)),
+                const SizedBox(height: 6),
+                Text(freeText,
+                    style: TextStyle(
+                        color: free.isEmpty ? Palette.inkSoft : freeGreenText, fontWeight: FontWeight.w800, fontSize: 15)),
+              ]),
+            ),
+            FaceStack([for (final m in free) m.id], size: 30, max: 5),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        if (items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            child: Text('Nothing on yet.', style: TextStyle(color: Palette.inkSoft)),
+          )
+        else
+          for (final item in items)
+            ItemTile(item, day: selected, onTap: item is EventItem ? () => onOpen(item.event) : null),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size.fromHeight(52)),
+            onPressed: () => onPlan(selected),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Plan something tonight'),
+          ),
+        ),
+      ]),
     );
   }
 }

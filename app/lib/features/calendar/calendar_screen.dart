@@ -13,10 +13,11 @@ import 'agenda_view.dart';
 import 'calendar_data.dart';
 import 'calendar_items.dart';
 import 'calendar_math.dart';
-import 'day_screen.dart';
+import 'day_view.dart';
 import 'month_view.dart';
 import 'search_screen.dart';
 import 'time_grid_view.dart';
+import 'week_lanes_view.dart';
 
 export 'calendar_data.dart' show fetchEvents, crew;
 
@@ -132,17 +133,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void _open(EventView e) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: e.id, occurrenceStart: e.startsAt, occurrenceEnd: e.endsAt)));
 
-  // shortcut: the editor takes a day only; the slot's time rides along in initialDay
-  // for when the editor learns to read it.
   void _newAt(DateTime at) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => EventEditorScreen(initialDay: at)));
 
-  void _byPerson(DateTime day) {
-    final from = dateOnly(day), to = addDays(day, 1);
-    Navigator.push(context, MaterialPageRoute(
-      builder: (_) => DayScreen(day: day, events: _data.loadedIn(from, to) ? _data.eventsIn(from, to) : null, onlyUserId: _only),
-    ));
-  }
+  /// A plan that evening: a plain day makes the editor default to 19:00–21:00.
+  void _plan(DateTime day) => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => EventEditorScreen(kind: 'plan', initialDay: dateOnly(day))));
 
   Future<void> _refresh(DateTime from, DateTime to) {
     Session.instance.refreshMembers().ignore(); // fresh live statuses too
@@ -241,21 +237,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
               const SizedBox(width: 4),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            backgroundColor: Palette.ink,
-            foregroundColor: Palette.paper,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            onPressed: () => _newAt(_selected),
-            icon: const Icon(Icons.add_rounded),
-            label: Text('New on ${DateFormat('d MMM').format(_selected)}'),
-          ),
+          // No FAB: the shell owns the + button; new things start from the day card and empty slots.
           body: Column(children: [
             _filterChips(),
             const SizedBox(height: 6),
             Expanded(
               child: _view == CalView.agenda
                   ? AgendaView(
-                      key: ValueKey((_base, _jumps)), start: _base, data: _data, visible: _visible(), everyone: _only == null, onOpen: _open)
+                      key: ValueKey((_base, _jumps)),
+                      start: _base,
+                      data: _data,
+                      visible: _visible(),
+                      crew: crew(),
+                      everyone: _only == null,
+                      onOpen: _open,
+                      onNew: _plan)
                   : PageView.builder(
                       key: ValueKey((_view, _base, _jumps)),
                       controller: _pager,
@@ -273,30 +269,59 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final anchor = shiftPeriod(_view, _base, page - _basePage);
     final (from, to) = periodRange(_view, anchor);
     _data.ensure(from, to);
-    final spans = collectItems(_data.eventsIn(from, to), _visible(), from, to, everyone: _only == null);
-    if (_view == CalView.month) {
-      return MonthPage(
-        month: anchor,
-        spans: spans,
-        selected: _selected,
-        onSelect: (d) => setState(() => _selected = d),
-        onOpen: _open,
-        onByPerson: _byPerson,
-        onRefresh: () => _refresh(from, to),
-        status: _status(from, to),
-      );
-    }
-    return TimeGridPage(
-      start: from,
-      days: daysShown(_view),
-      spans: spans,
-      onOpen: _open,
-      onNewAt: _newAt,
-      onOpenDay: (d) => _view == CalView.day ? _byPerson(d) : _jump(d, view: CalView.day),
-      onByPerson: _view == CalView.day ? _byPerson : null,
-      onRefresh: () => _refresh(from, to),
-      status: _status(from, to),
-    );
+    final events = _data.eventsIn(from, to);
+    final spans = collectItems(events, _visible(), from, to, everyone: _only == null);
+    final status = _status(from, to);
+    Future<void> refresh() => _refresh(from, to);
+    return switch (_view) {
+      CalView.month => MonthPage(
+          month: anchor,
+          events: events,
+          spans: spans,
+          crew: crew(),
+          onlyUserId: _only,
+          selected: _selected,
+          onSelect: (d) => setState(() => _selected = d),
+          onOpen: _open,
+          onPlan: _plan,
+          onRefresh: refresh,
+          status: status,
+        ),
+      CalView.week => WeekLanesPage(
+          start: from,
+          events: events,
+          spans: spans,
+          people: _visible(),
+          crew: crew(),
+          onOpen: _open,
+          onNew: _plan,
+          onOpenDay: (d) => _jump(d, view: CalView.day),
+          onRefresh: refresh,
+          status: status,
+        ),
+      CalView.day => DayPersonPage(
+          day: from,
+          events: events,
+          spans: spans,
+          people: _visible(),
+          crew: crew(),
+          onOpen: _open,
+          onNewAt: _newAt,
+          onPlan: _plan,
+          onRefresh: refresh,
+          status: status,
+        ),
+      _ => TimeGridPage(
+          start: from,
+          days: daysShown(_view),
+          spans: spans,
+          onOpen: _open,
+          onNewAt: _newAt,
+          onOpenDay: (d) => _jump(d, view: CalView.day),
+          onRefresh: refresh,
+          status: status,
+        ),
+    };
   }
 
   Widget _filterChips() {

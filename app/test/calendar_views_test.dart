@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:huddle/core/models.dart';
 import 'package:huddle/features/calendar/calendar_items.dart';
 import 'package:huddle/features/calendar/calendar_math.dart';
+import 'package:huddle/features/calendar/day_view.dart';
 import 'package:huddle/features/calendar/holidays.dart';
 import 'package:huddle/features/calendar/search_screen.dart';
 
@@ -88,5 +89,13 @@ void main() {
     ];
     expect(searchEvents(events, 'pizza').map((e) => e.id), [1, 2]);
     expect(searchEvents(events, '  '), isEmpty);
+  });
+
+  test('fmtGap', () {
+    DateTime t(int h, [int m = 0]) => DateTime(2026, 12, 24, 0, h * 60 + m);
+    expect(fmtGap(t(19), t(22)), '7–10 pm');
+    expect(fmtGap(t(11), t(14)), '11 am–2 pm');
+    expect(fmtGap(t(19, 30), t(23)), '7:30–11 pm');
+    expect(fmtGap(t(20), t(24)), '8 pm–12 am');
   });
 }

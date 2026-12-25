@@ -10,7 +10,9 @@ import 'package:huddle/features/calendar/calendar_screen.dart';
 import 'package:huddle/features/calendar/agenda_view.dart';
 import 'package:huddle/features/calendar/calendar_items.dart';
 import 'package:huddle/features/calendar/calendar_math.dart';
-import 'package:huddle/features/calendar/day_screen.dart';
+import 'package:huddle/features/calendar/day_view.dart';
+import 'package:huddle/features/calendar/week_lanes_view.dart';
+import 'package:intl/intl.dart';
 import 'package:huddle/features/calendar/month_view.dart';
 import 'package:huddle/features/calendar/time_grid_view.dart';
 import 'package:huddle/features/events/event_editor_screen.dart';
@@ -45,12 +47,21 @@ void main() {
     await tester.pump(const Duration(seconds: 6)); // past the "waking" timer
   }
 
-  testWidgets('day view lays out columns, all-day row and birthdays', (tester) async {
-    await pump(tester, DayScreen(day: day, events: events));
+  Future<void> noop() async {}
+
+  testWidgets('day view: columns, all-day row, birthdays, best-gap banner, other times', (tester) async {
+    final dayEvents = events.where((e) => occursOn(e, day)).toList();
+    await pump(tester, Scaffold(
+      body: DayPersonPage(
+        day: day, events: dayEvents, spans: collectItems(dayEvents, crew, day, addDays(day, 1), everyone: true),
+        people: crew, crew: crew, onOpen: (_) {}, onNewAt: (_) {}, onPlan: (_) {}, onRefresh: noop),
+    ));
     expect(find.text('Busy'), findsNWidgets(2));
     expect(find.text('Goa'), findsOneWidget);
     expect(find.text('Madhu’s birthday'), findsOneWidget);
-    await tester.tap(find.text("Who's free?"));
+    // 3 and 4 are out all day; before 18:00 the other 7 share 2–6 pm.
+    expect(find.text('2–6 pm works for 7'), findsOneWidget);
+    await tester.tap(find.text('Other times'));
     await tester.pumpAndSettle();
     // 18:00–23:00: me (dinner) and 2 (busy) are out, 3 (trip) and 4 (all-day busy) too.
     Finder inSheet(String t) => find.descendant(of: find.byType(BottomSheet), matching: find.text(t));
@@ -76,7 +87,13 @@ void main() {
       SharedPreferences.setMockInitialValues({'calendar_view': v.name});
       await pump(tester, CalendarScreen(key: ValueKey(v))); // fresh State, so the stored view is read
       await tester.pump();
-      final type = switch (v) { CalView.month => MonthPage, CalView.agenda => AgendaView, _ => TimeGridPage };
+      final type = switch (v) {
+        CalView.month => MonthPage,
+        CalView.week => WeekLanesPage,
+        CalView.day => DayPersonPage,
+        CalView.agenda => AgendaView,
+        CalView.threeDay => TimeGridPage,
+      };
       expect(find.byType(type), findsOneWidget, reason: v.name);
     }
   });
@@ -91,26 +108,39 @@ void main() {
     await tester.tap(find.byTooltip('Today'));
     await tester.pumpAndSettle();
     expect(tester.widget<MonthPage>(find.byType(MonthPage)).month, DateTime(now.year, now.month));
-    // The selected day's list starts on screen, not below the fold.
-    expect(tester.getTopLeft(find.text('By person')).dy, lessThan(780));
+    // The selected day's card starts on screen, not below the fold.
+    expect(tester.getTopLeft(find.text(DateFormat('EEE d MMM').format(now))).dy, lessThan(700));
   });
 
-  testWidgets('month grid and week grid draw bars, chips and slabs', (tester) async {
-    Future<void> noop() async {}
+  testWidgets('month card, week lanes and 3-day grid draw their items', (tester) async {
     final (mf, mt) = periodRange(CalView.month, day);
     await pump(tester, Scaffold(
       body: MonthPage(
-        month: DateTime(2026, 12), spans: collectItems(events, crew, mf, mt), selected: day,
-        onSelect: (_) {}, onOpen: (_) {}, onByPerson: (_) {}, onRefresh: noop),
+        month: DateTime(2026, 12), events: events, spans: collectItems(events, crew, mf, mt, everyone: true), crew: crew,
+        selected: day, onSelect: (_) {}, onOpen: (_) {}, onPlan: (_) {}, onRefresh: noop),
     ));
-    expect(find.text('Goa'), findsWidgets);
+    expect(find.text('5 of 9 free tonight'), findsOneWidget);
+    expect(find.text('Goa'), findsOneWidget);
+    expect(find.text('Friend 2 is busy'), findsOneWidget);
+    expect(find.text('Plan something tonight'), findsOneWidget);
+
+    final mon = DateTime(2026, 12, 21);
+    final weekEvents = events.where((e) => overlaps(e, mon, addDays(mon, 7))).toList();
+    await pump(tester, Scaffold(
+      body: WeekLanesPage(
+        start: mon, events: weekEvents, spans: collectItems(weekEvents, crew, mon, addDays(mon, 7), everyone: true),
+        people: crew, crew: crew, onOpen: (_) {}, onNew: (_) {}, onOpenDay: (_) {}, onRefresh: noop),
+    ));
+    expect(find.text('Goa'), findsOneWidget); // one bar across the trip's days
+    expect(find.text('Late party'), findsOneWidget);
     expect(find.text('Christmas'), findsOneWidget);
-    for (final days in [7, 3, 1]) {
-      final from = days == 7 ? DateTime(2026, 12, 21) : day;
+
+    for (final days in [7, 3]) {
+      final from = days == 7 ? mon : day;
       await pump(tester, Scaffold(
         body: TimeGridPage(
           start: from, days: days, spans: collectItems(events, crew, from, addDays(from, days)),
-          onOpen: (_) {}, onNewAt: (_) {}, onOpenDay: (_) {}, onRefresh: noop, onByPerson: days == 1 ? (_) {} : null),
+          onOpen: (_) {}, onNewAt: (_) {}, onOpenDay: (_) {}, onRefresh: noop),
       ));
       expect(find.text('Goa'), findsOneWidget, reason: '$days days');
       if (days == 7) expect(find.textContaining('Late party'), findsNWidgets(2)); // in the grid on both days, not on top

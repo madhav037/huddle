@@ -7,7 +7,7 @@ import '../events/ui.dart';
 import 'calendar_items.dart';
 import 'calendar_math.dart';
 
-/// Week / 3-day / Day: an hour grid with one column per day, an all-day row
+/// 3-day: an hour grid with one column per day, an all-day row
 /// (holidays, birthdays, all-day and multi-day events) on top, and a "now" line.
 class TimeGridPage extends StatefulWidget {
   final DateTime start;
@@ -16,7 +16,6 @@ class TimeGridPage extends StatefulWidget {
   final ValueChanged<EventView> onOpen;
   final ValueChanged<DateTime> onNewAt; // tapped an empty slot
   final ValueChanged<DateTime> onOpenDay; // tapped a day header
-  final ValueChanged<DateTime>? onByPerson; // Day view only
   final Future<void> Function() onRefresh;
   final Widget? status;
 
@@ -29,7 +28,6 @@ class TimeGridPage extends StatefulWidget {
     required this.onNewAt,
     required this.onOpenDay,
     required this.onRefresh,
-    this.onByPerson,
     this.status,
   });
 
@@ -82,13 +80,6 @@ class _TimeGridPageState extends State<TimeGridPage> {
         Row(children: [
           SizedBox(
             width: _gutter,
-            child: widget.onByPerson == null
-                ? null
-                : IconButton(
-                    tooltip: 'By person',
-                    icon: const Icon(Icons.view_column_outlined),
-                    onPressed: () => widget.onByPerson!(widget.start),
-                  ),
           ),
           for (final d in _days)
             SizedBox(
