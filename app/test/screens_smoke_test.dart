@@ -2,11 +2,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:huddle/core/models.dart';
 import 'package:huddle/core/session.dart';
 import 'package:huddle/features/auth/login_screen.dart';
 import 'package:huddle/features/calendar/calendar_screen.dart';
+import 'package:huddle/features/calendar/agenda_view.dart';
+import 'package:huddle/features/calendar/calendar_items.dart';
+import 'package:huddle/features/calendar/calendar_math.dart';
 import 'package:huddle/features/calendar/day_screen.dart';
+import 'package:huddle/features/calendar/month_view.dart';
+import 'package:huddle/features/calendar/time_grid_view.dart';
 import 'package:huddle/features/events/event_editor_screen.dart';
 
 void main() {
@@ -22,6 +28,7 @@ void main() {
     EventView(id: 2, ownerId: 2, startsAt: DateTime(2026, 12, 24, 19), endsAt: DateTime(2026, 12, 24, 20), allDay: false, busy: true),
     EventView(id: 3, ownerId: 1, startsAt: DateTime(2026, 12, 24, 19), endsAt: DateTime(2026, 12, 24, 19, 15), allDay: false, busy: false, title: 'Call'),
     EventView(id: 4, ownerId: 3, startsAt: DateTime(2026, 12, 23), endsAt: DateTime(2026, 12, 27), allDay: true, busy: false, title: 'Goa', kind: 'trip'),
+    EventView(id: 6, ownerId: 5, startsAt: DateTime(2026, 12, 22, 22), endsAt: DateTime(2026, 12, 23, 1), allDay: false, busy: false, title: 'Late party'),
     EventView(id: 5, ownerId: 4, startsAt: DateTime(2026, 12, 24), endsAt: DateTime(2026, 12, 25), allDay: true, busy: true),
   ];
 
@@ -62,5 +69,51 @@ void main() {
     expect(find.text("Who's in?"), findsOneWidget);
     await pump(tester, const LoginScreen());
     expect(find.text('Ask your admin for an account.'), findsOneWidget);
+  });
+
+  testWidgets('every calendar view renders (API down -> error strip)', (tester) async {
+    for (final v in CalView.values) {
+      SharedPreferences.setMockInitialValues({'calendar_view': v.name});
+      await pump(tester, CalendarScreen(key: ValueKey(v))); // fresh State, so the stored view is read
+      await tester.pump();
+      final type = switch (v) { CalView.month => MonthPage, CalView.agenda => AgendaView, _ => TimeGridPage };
+      expect(find.byType(type), findsOneWidget, reason: v.name);
+    }
+  });
+
+  testWidgets('Today returns to the current month after swiping', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await pump(tester, const CalendarScreen());
+    final now = DateTime.now();
+    await tester.drag(find.byType(PageView), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<MonthPage>(find.byType(MonthPage)).month, isNot(DateTime(now.year, now.month)));
+    await tester.tap(find.byTooltip('Today'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<MonthPage>(find.byType(MonthPage)).month, DateTime(now.year, now.month));
+    // The selected day's list starts on screen, not below the fold.
+    expect(tester.getTopLeft(find.text('By person')).dy, lessThan(780));
+  });
+
+  testWidgets('month grid and week grid draw bars, chips and slabs', (tester) async {
+    Future<void> noop() async {}
+    final (mf, mt) = periodRange(CalView.month, day);
+    await pump(tester, Scaffold(
+      body: MonthPage(
+        month: DateTime(2026, 12), spans: collectItems(events, crew, mf, mt), selected: day,
+        onSelect: (_) {}, onOpen: (_) {}, onByPerson: (_) {}, onRefresh: noop),
+    ));
+    expect(find.text('Goa'), findsWidgets);
+    expect(find.text('Christmas'), findsOneWidget);
+    for (final days in [7, 3, 1]) {
+      final from = days == 7 ? DateTime(2026, 12, 21) : day;
+      await pump(tester, Scaffold(
+        body: TimeGridPage(
+          start: from, days: days, spans: collectItems(events, crew, from, addDays(from, days)),
+          onOpen: (_) {}, onNewAt: (_) {}, onOpenDay: (_) {}, onRefresh: noop, onByPerson: days == 1 ? (_) {} : null),
+      ));
+      expect(find.text('Goa'), findsOneWidget, reason: '$days days');
+      if (days == 7) expect(find.textContaining('Late party'), findsNWidgets(2)); // in the grid on both days, not on top
+    }
   });
 }
