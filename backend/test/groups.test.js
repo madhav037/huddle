@@ -3,17 +3,20 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { api, makeUser, adminToken } from './helpers.js';
 
-test('lists: CRUD and private to owner', async () => {
+test('lists: CRUD of a secret group, invisible to its members', async () => {
   const a = await makeUser(adminToken, 'lista');
   const b = await makeUser(adminToken, 'listb');
-  const c = await api('POST', '/lists', { token: a.token, body: { name: 'College', emoji: '🎓', member_ids: [b.id, b.id] } });
+  const c = await api('POST', '/lists', { token: a.token, body: { name: 'College', emoji: '🎓', secret: true, member_ids: [b.id, b.id, a.id] } });
   assert.equal(c.status, 200);
-  assert.deepEqual(c.body, { id: c.body.id, name: 'College', emoji: '🎓', member_ids: [b.id] });
+  assert.deepEqual(c.body, { id: c.body.id, name: 'College', emoji: '🎓', owner_id: a.id, secret: true, member_ids: [b.id], pending_ids: [], my_status: 'owner' });
   assert.equal((await api('POST', '/lists', { token: a.token, body: { name: 'x', member_ids: [999999] } })).status, 400);
   assert.equal((await api('POST', '/lists', { token: a.token, body: { name: '', member_ids: [] } })).status, 400);
+  assert.equal((await api('POST', '/lists', { token: a.token, body: { name: 'x', member_ids: [], secret: 'yes' } })).status, 400);
 
   const p = await api('PATCH', `/lists/${c.body.id}`, { token: a.token, body: { name: 'Uni', emoji: null, member_ids: [b.id, a.id] } });
-  assert.deepEqual(p.body, { id: c.body.id, name: 'Uni', emoji: null, member_ids: [a.id, b.id].sort((x, y) => x - y) });
+  assert.equal(p.body.name, 'Uni');
+  assert.equal(p.body.emoji, null);
+  assert.deepEqual(p.body.member_ids, [b.id], 'the owner is never in member_ids');
   assert.equal((await api('GET', '/lists', { token: a.token })).body.length, 1);
   assert.deepEqual((await api('GET', '/lists', { token: b.token })).body, []);
   assert.equal((await api('PATCH', `/lists/${c.body.id}`, { token: b.token, body: { name: 'mine' } })).status, 404);

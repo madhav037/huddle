@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { query, tx } from '../db.js';
-import { loadEvents, loadDetail, visibleEvent, eventParticipants } from '../privacy.js';
+import { loadEvents, loadDetail, visibleEvent, mediaEvent, eventParticipants } from '../privacy.js';
 import { notify } from '../push.js';
+import { appTz, dayIn } from './media.js';
 import * as v from '../validate.js';
 import { fail, has } from '../validate.js';
 
@@ -10,6 +11,29 @@ export const routes = Router();
 const KINDS = ['event', 'plan', 'trip'];
 const VISIBILITIES = ['everyone', 'lists', 'private'];
 const isPlan = (kind) => kind === 'plan' || kind === 'trip';
+const FREQS = ['daily', 'weekly', 'monthly', 'yearly'];
+
+// repeat: null clears it, else {freq, interval?: 1..99, until?: 'YYYY-MM-DD'|null}.
+function parseRepeat(r) {
+  if (r === null) return { repeat_freq: null, repeat_interval: 1, repeat_until: null };
+  if (!r || typeof r !== 'object' || Array.isArray(r)) fail(400, 'repeat must be null or an object');
+  return {
+    repeat_freq: v.oneOf(r.freq, 'repeat.freq', FREQS),
+    repeat_interval: has(r, 'interval') ? v.int(r.interval, 'repeat.interval', { min: 1, max: 99 }) : 1,
+    repeat_until: has(r, 'until') ? v.day(r.until, 'repeat.until', { nullable: true }) : null,
+  };
+}
+
+// Checks the merged (stored + incoming) event: ends after starts, and repeat rules.
+function checkMerged(f, cur = {}) {
+  const m = { ...cur, ...f };
+  if (m.ends_at < m.starts_at) fail(400, 'ends_at must not be before starts_at');
+  if (!m.repeat_freq) return;
+  if (m.source === 'device') fail(400, 'repeat is only allowed on manual events');
+  if (m.repeat_until && m.repeat_until < dayIn(appTz(), m.starts_at)) {
+    fail(400, 'repeat.until must not be before the first occurrence');
+  }
+}
 
 function parseEvent(b, partial) {
   const f = {};
@@ -23,14 +47,20 @@ function parseEvent(b, partial) {
   if (has(b, 'kind')) f.kind = v.oneOf(b.kind, 'kind', KINDS);
   if (has(b, 'visibility')) f.visibility = v.oneOf(b.visibility, 'visibility', VISIBILITIES);
   if (has(b, 'color')) f.color = v.color(b.color, 'color', { nullable: true });
+  if (has(b, 'repeat')) Object.assign(f, parseRepeat(b.repeat));
   const listIds = has(b, 'list_ids') ? v.ids(b.list_ids, 'list_ids') : undefined;
   const attendeeIds = has(b, 'attendee_ids') ? v.ids(b.attendee_ids, 'attendee_ids') : undefined;
   return { f, listIds, attendeeIds };
 }
 
 async function setLists(db, ownerId, eventId, listIds) {
-  const { rows } = await db.query('SELECT id FROM lists WHERE id = ANY($1) AND owner_id = $2', [listIds, ownerId]);
-  if (rows.length !== listIds.length) fail(400, 'list_ids must be your own lists');
+  // Groups the event owner owns, or shared (non-secret) groups where they are accepted.
+  const { rows } = await db.query(
+    `SELECT id FROM lists l WHERE id = ANY($1) AND (owner_id = $2 OR (NOT secret AND EXISTS (
+       SELECT 1 FROM list_members lm WHERE lm.list_id = l.id AND lm.user_id = $2 AND lm.status = 'accepted')))`,
+    [listIds, ownerId]
+  );
+  if (rows.length !== listIds.length) fail(400, 'list_ids must be your groups or shared groups you are in');
   await db.query('DELETE FROM event_lists WHERE event_id = $1', [eventId]);
   await db.query('INSERT INTO event_lists (event_id, list_id) SELECT $1, unnest($2::int[])', [eventId, listIds]);
 }
@@ -54,8 +84,8 @@ function inviteNotify(user, event, newIds) {
   notify(newIds, `New ${event.kind}`, `${user.display_name} invited you to ${event.title}`, { event_id: String(event.id) });
 }
 
-async function participantNotify(user, eventId, title, body) {
-  const ids = await eventParticipants(eventId);
+async function participantNotify(user, eventId, title, body, rsvps) {
+  const ids = await eventParticipants(eventId, rsvps);
   notify(ids.filter((id) => id !== user.id), title, body, { event_id: String(eventId) });
 }
 
@@ -70,11 +100,17 @@ routes.get('/events', async (req, res) => {
   const from = v.iso(req.query.from, 'from');
   const to = v.iso(req.query.to, 'to');
   if (to < from) fail(400, 'to must be after from');
-  // Overlap with [from, to); zero-length events count when they start inside it.
+  const tz = appTz();
+  // One-offs: overlap with [from, to); zero-length events count when they start inside it.
+  // Series: any that started before `to` and whose `until` can still reach `from` (expanded in JS).
   const events = await loadEvents(
     req.user.id,
-    'e.starts_at < $3 AND (e.ends_at > $2 OR (e.ends_at = e.starts_at AND e.starts_at >= $2))',
-    [from, to]
+    `(e.repeat_freq IS NULL AND e.starts_at < $3 AND (e.ends_at > $2 OR (e.ends_at = e.starts_at AND e.starts_at >= $2)))
+     OR (e.repeat_freq IS NOT NULL AND e.starts_at < $3 AND (e.repeat_until IS NULL
+         OR e.repeat_until >= (($2::timestamptz - (e.ends_at - e.starts_at)) AT TIME ZONE $4)::date))`,
+    [from, to, tz],
+    undefined,
+    { from, to, tz }
   );
   res.json(events);
 });
@@ -85,7 +121,7 @@ routes.get('/events/:id', async (req, res) => {
 
 routes.post('/events', async (req, res) => {
   const { f, listIds, attendeeIds } = parseEvent(req.body, false);
-  if (f.ends_at < f.starts_at) fail(400, 'ends_at must not be before starts_at');
+  checkMerged(f);
   const cols = Object.keys(f);
   const { event, added } = await tx(async (db) => {
     const { rows } = await db.query(
@@ -106,8 +142,10 @@ routes.patch('/events/:id', async (req, res) => {
   await ownedEvent(req.user, id);
   const { f, listIds, attendeeIds } = parseEvent(req.body, true);
   const { event, added } = await tx(async (db) => {
-    const cur = (await db.query('SELECT starts_at, ends_at FROM events WHERE id = $1 FOR UPDATE', [id])).rows[0];
-    if ((f.ends_at ?? cur.ends_at) < (f.starts_at ?? cur.starts_at)) fail(400, 'ends_at must not be before starts_at');
+    const cur = (
+      await db.query('SELECT starts_at, ends_at, source, repeat_freq, repeat_until FROM events WHERE id = $1 FOR UPDATE', [id])
+    ).rows[0];
+    checkMerged(f, cur);
     const cols = Object.keys(f);
     const { rows } = await db.query(
       `UPDATE events SET ${cols.map((c, i) => `${c} = $${i + 2}, `).join('')}updated_at = now()
@@ -134,11 +172,21 @@ const RSVP_TEXT = { going: 'is going to', maybe: 'might come to', declined: "can
 routes.post('/events/:id/rsvp', async (req, res) => {
   const id = v.idParam(req.params.id);
   const rsvp = v.oneOf(req.body.rsvp, 'rsvp', ['going', 'maybe', 'declined']);
-  const e = await visibleEvent(req.user.id, id);
-  if (!e.is_attendee) fail(403, 'only attendees can RSVP');
+  // Any attendee may RSVP, even after declining (when the details are hidden from them again).
+  const { rows } = await query(
+    `SELECT e.owner_id, e.title FROM events e JOIN users u ON u.id = e.owner_id AND u.active
+     JOIN event_attendees a ON a.event_id = e.id AND a.user_id = $1 WHERE e.id = $2`,
+    [req.user.id, id]
+  );
+  if (!rows[0]) {
+    await visibleEvent(req.user.id, id); // 404 if they can't see it at all
+    fail(403, 'only attendees can RSVP');
+  }
   await query('UPDATE event_attendees SET rsvp = $1 WHERE event_id = $2 AND user_id = $3', [rsvp, id, req.user.id]);
-  notify([e.owner_id], 'RSVP', `${req.user.display_name} ${RSVP_TEXT[rsvp]} ${e.title}`, { event_id: String(id) });
-  res.json(await loadDetail(req.user.id, id));
+  notify([rows[0].owner_id], 'RSVP', `${req.user.display_name} ${RSVP_TEXT[rsvp]} ${rows[0].title}`, { event_id: String(id) });
+  // After declining they may only see the busy block.
+  const [view] = await loadEvents(req.user.id, 'e.id = $2', [id]);
+  res.json(view.busy ? view : await loadDetail(req.user.id, id));
 });
 
 // ---- polls ----
@@ -189,7 +237,7 @@ routes.delete('/poll-options/:id', async (req, res) => {
 
 routes.get('/events/:id/comments', async (req, res) => {
   const id = v.idParam(req.params.id);
-  await visibleEvent(req.user.id, id);
+  await mediaEvent(req.user.id, id);
   const { rows } = await query(
     'SELECT id, user_id, body, created_at FROM comments WHERE event_id = $1 ORDER BY created_at, id',
     [id]
@@ -199,7 +247,7 @@ routes.get('/events/:id/comments', async (req, res) => {
 
 routes.post('/events/:id/comments', async (req, res) => {
   const id = v.idParam(req.params.id);
-  const e = await visibleEvent(req.user.id, id);
+  const e = await mediaEvent(req.user.id, id);
   const body = v.text(req.body.body, 'body', { max: 2000 });
   const { rows } = await query(
     'INSERT INTO comments (event_id, user_id, body) VALUES ($1, $2, $3) RETURNING id, user_id, body, created_at',
@@ -207,7 +255,7 @@ routes.post('/events/:id/comments', async (req, res) => {
   );
   if (isPlan(e.kind)) {
     const snippet = body.length > 100 ? `${body.slice(0, 99)}…` : body;
-    await participantNotify(req.user, id, e.title, `${req.user.display_name}: ${snippet}`);
+    await participantNotify(req.user, id, e.title, `${req.user.display_name}: ${snippet}`, ['going']);
   }
   res.json(rows[0]);
 });

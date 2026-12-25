@@ -33,12 +33,39 @@ User = { id, username, display_name, color: "#RRGGBB", avatar_url|null,
 `PATCH /admin/users/:id` any of `{display_name, color, password, is_admin, active}` → `User`
 (Admin cannot deactivate or un-admin themselves.)
 
-## Friend lists (private to owner)
-`GET /lists` → `[List]`
-`POST /lists` `{name, emoji?, member_ids: [id]}` → `List`
-`PATCH /lists/:id` any of `{name, emoji, member_ids}` → `List`
-`DELETE /lists/:id` → `{ok:true}`
-`List = { id, name, emoji|null, member_ids: [id] }`
+## Groups (friend lists)
+A group is shared by default. The owner finds friends by username (or name) and INVITES them:
+the invitee gets a push ("<owner> invited you to <name>") and the group shows up as a pending
+invite with Accept / Decline. Only after accepting are they a member: they then see the group
+(name, emoji, owner, members), see events and photos shared with it, can share their own events
+with it, and can leave. Pending invitees get nothing from the group (events stay "Busy").
+A `secret` group is visible only to its owner (the original private-list behaviour): people are
+added directly, never told, and only the owner can share events with it. Groups that existed
+before this change are migrated as `secret: true` with every member accepted, so nothing changes
+or is exposed retroactively.
+
+`GET /lists` → `[List]`: groups I own + non-secret groups where I'm accepted OR invited (pending).
+  Order: pending invites first, then owned, then the rest, by name.
+`POST /lists` `{name, emoji?, member_ids: [id], secret?: false}` → `List`
+  Non-secret: member_ids become pending invites (push each). Secret: added as accepted, no push.
+`PATCH /lists/:id` (owner only) any of `{name, emoji, member_ids, secret}` → `List`
+  `member_ids` is the full desired set of accepted + pending people: new ids are invited (or added,
+  if secret), removed ids are dropped whatever their status. secret→false: every current member
+  becomes pending and is invited. false→secret: pending invites are dropped, accepted stay.
+`DELETE /lists/:id` (owner only) → `{ok:true}`
+`POST /lists/:id/accept` (pending invitee) → `List`; pushes "<name> joined <group>" to the owner.
+`POST /lists/:id/decline` (pending invitee) → `{ok:true}`; removes the invite.
+`POST /lists/:id/leave` (accepted member, not owner, non-secret) → `{ok:true}`
+`List = { id, name, emoji|null, owner_id, secret, member_ids: [id], pending_ids: [id], my_status: "owner"|"accepted"|"pending" }`
+  `member_ids` = accepted, never includes the owner (implicitly in their own group).
+  `pending_ids` is shown to the owner and members; a pending invitee sees member_ids but [] here.
+
+Event visibility with groups: viewer sees an event with visibility=`lists` if, for any of its lists,
+the viewer is an ACCEPTED member OR that list's owner. Media follows its event. `list_ids` on
+POST/PATCH may contain groups the event owner owns or non-secret groups where they're accepted;
+anything else → 400. Leaving a group or a group turning secret doesn't rewrite past events.
+
+Users are found by `username` (unique, lowercase) via the existing `GET /users`; the app filters it.
 
 ## Events
 `kind`: `event` | `plan` (has invites/RSVP) | `trip` (multi-day plan)
@@ -77,7 +104,9 @@ EventView (full) =
 EventDetail = EventView(full) & { poll_options: [PollOption] }
 PollOption = { id, starts_at, ends_at, vote_user_ids: [id] }
 ```
-Attendees always see details. The owner is implicitly "going".
+Attendees see details (to decide) unless they declined; a declined attendee falls back to the
+event's visibility. Media and comments need rsvp "going" (or owner, or visibility access);
+for others media_count/comment_count are 0 and cover_url null. The owner is implicitly "going".
 
 ## Polls (date voting on a plan)
 `POST /events/:id/poll-options` `{starts_at, ends_at}` (owner or attendee) → `EventDetail`

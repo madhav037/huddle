@@ -4,5 +4,9 @@ import { teardown } from './helpers.js';
 import './auth.test.js';
 import './privacy.test.js';
 import './groups.test.js';
+import './repeat.test.js';
+import './feature-requests.test.js';
+import './shared-groups.test.js';
+import './trip-privacy.test.js';
 
 after(teardown);
