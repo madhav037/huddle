@@ -36,6 +36,9 @@ const _viewIcons = {
   CalView.agenda: Icons.view_agenda_outlined,
 };
 
+/// The day selected in the calendar; read by the app shell's + button.
+final calendarSelectedDay = ValueNotifier<DateTime>(dateOnly(DateTime.now()));
+
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
   @override
@@ -50,7 +53,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _base = dateOnly(DateTime.now()); // the date page _basePage shows
   int _page = _basePage;
   PageController _pager = PageController(initialPage: _basePage);
-  DateTime _selected = dateOnly(DateTime.now());
+  // Lives in calendarSelectedDay so the app shell's + button adds to the selected day.
+  DateTime get _selected => calendarSelectedDay.value;
+  set _selected(DateTime d) => calendarSelectedDay.value = d;
   int? _only; // null = everyone, else one member's id
   int _jumps = 0; // part of the PageView key: a jump always rebuilds it at _basePage
 
