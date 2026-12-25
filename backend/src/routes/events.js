@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query, tx } from '../db.js';
 import { loadEvents, loadDetail, visibleEvent, eventParticipants } from '../privacy.js';
 import { notify } from '../push.js';
+import { appTz, dayIn } from './media.js';
 import * as v from '../validate.js';
 import { fail, has } from '../validate.js';
 
@@ -10,6 +11,29 @@ export const routes = Router();
 const KINDS = ['event', 'plan', 'trip'];
 const VISIBILITIES = ['everyone', 'lists', 'private'];
 const isPlan = (kind) => kind === 'plan' || kind === 'trip';
+const FREQS = ['daily', 'weekly', 'monthly', 'yearly'];
+
+// repeat: null clears it, else {freq, interval?: 1..99, until?: 'YYYY-MM-DD'|null}.
+function parseRepeat(r) {
+  if (r === null) return { repeat_freq: null, repeat_interval: 1, repeat_until: null };
+  if (!r || typeof r !== 'object' || Array.isArray(r)) fail(400, 'repeat must be null or an object');
+  return {
+    repeat_freq: v.oneOf(r.freq, 'repeat.freq', FREQS),
+    repeat_interval: has(r, 'interval') ? v.int(r.interval, 'repeat.interval', { min: 1, max: 99 }) : 1,
+    repeat_until: has(r, 'until') ? v.day(r.until, 'repeat.until', { nullable: true }) : null,
+  };
+}
+
+// Checks the merged (stored + incoming) event: ends after starts, and repeat rules.
+function checkMerged(f, cur = {}) {
+  const m = { ...cur, ...f };
+  if (m.ends_at < m.starts_at) fail(400, 'ends_at must not be before starts_at');
+  if (!m.repeat_freq) return;
+  if (m.source === 'device') fail(400, 'repeat is only allowed on manual events');
+  if (m.repeat_until && m.repeat_until < dayIn(appTz(), m.starts_at)) {
+    fail(400, 'repeat.until must not be before the first occurrence');
+  }
+}
 
 function parseEvent(b, partial) {
   const f = {};
@@ -23,6 +47,7 @@ function parseEvent(b, partial) {
   if (has(b, 'kind')) f.kind = v.oneOf(b.kind, 'kind', KINDS);
   if (has(b, 'visibility')) f.visibility = v.oneOf(b.visibility, 'visibility', VISIBILITIES);
   if (has(b, 'color')) f.color = v.color(b.color, 'color', { nullable: true });
+  if (has(b, 'repeat')) Object.assign(f, parseRepeat(b.repeat));
   const listIds = has(b, 'list_ids') ? v.ids(b.list_ids, 'list_ids') : undefined;
   const attendeeIds = has(b, 'attendee_ids') ? v.ids(b.attendee_ids, 'attendee_ids') : undefined;
   return { f, listIds, attendeeIds };
@@ -70,11 +95,17 @@ routes.get('/events', async (req, res) => {
   const from = v.iso(req.query.from, 'from');
   const to = v.iso(req.query.to, 'to');
   if (to < from) fail(400, 'to must be after from');
-  // Overlap with [from, to); zero-length events count when they start inside it.
+  const tz = appTz();
+  // One-offs: overlap with [from, to); zero-length events count when they start inside it.
+  // Series: any that started before `to` and whose `until` can still reach `from` (expanded in JS).
   const events = await loadEvents(
     req.user.id,
-    'e.starts_at < $3 AND (e.ends_at > $2 OR (e.ends_at = e.starts_at AND e.starts_at >= $2))',
-    [from, to]
+    `(e.repeat_freq IS NULL AND e.starts_at < $3 AND (e.ends_at > $2 OR (e.ends_at = e.starts_at AND e.starts_at >= $2)))
+     OR (e.repeat_freq IS NOT NULL AND e.starts_at < $3 AND (e.repeat_until IS NULL
+         OR e.repeat_until >= (($2::timestamptz - (e.ends_at - e.starts_at)) AT TIME ZONE $4)::date))`,
+    [from, to, tz],
+    undefined,
+    { from, to, tz }
   );
   res.json(events);
 });
@@ -85,7 +116,7 @@ routes.get('/events/:id', async (req, res) => {
 
 routes.post('/events', async (req, res) => {
   const { f, listIds, attendeeIds } = parseEvent(req.body, false);
-  if (f.ends_at < f.starts_at) fail(400, 'ends_at must not be before starts_at');
+  checkMerged(f);
   const cols = Object.keys(f);
   const { event, added } = await tx(async (db) => {
     const { rows } = await db.query(
@@ -106,8 +137,10 @@ routes.patch('/events/:id', async (req, res) => {
   await ownedEvent(req.user, id);
   const { f, listIds, attendeeIds } = parseEvent(req.body, true);
   const { event, added } = await tx(async (db) => {
-    const cur = (await db.query('SELECT starts_at, ends_at FROM events WHERE id = $1 FOR UPDATE', [id])).rows[0];
-    if ((f.ends_at ?? cur.ends_at) < (f.starts_at ?? cur.starts_at)) fail(400, 'ends_at must not be before starts_at');
+    const cur = (
+      await db.query('SELECT starts_at, ends_at, source, repeat_freq, repeat_until FROM events WHERE id = $1 FOR UPDATE', [id])
+    ).rows[0];
+    checkMerged(f, cur);
     const cols = Object.keys(f);
     const { rows } = await db.query(
       `UPDATE events SET ${cols.map((c, i) => `${c} = $${i + 2}, `).join('')}updated_at = now()

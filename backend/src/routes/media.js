@@ -90,6 +90,7 @@ export const appTz = () => process.env.APP_TZ || 'Asia/Kolkata';
 export const dayIn = (tz, d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
 
 // Past days (strictly before $2) with visible media or visible plans/trips; $1 is the viewer, $3 the timezone.
+// A repeating plan/trip counts on its first occurrence's day only (series are not expanded here).
 const DAYS_CTE = `WITH d AS (
     SELECT m.day FROM media m WHERE m.day < $2::date AND ${mediaVisible('m', '$1')}
     UNION
