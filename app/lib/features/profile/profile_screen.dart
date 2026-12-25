@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../friends/common.dart';
+import '../requests/feature_requests_screen.dart';
 import '../sync/sync_settings_tile.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -124,6 +125,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 32),
           const Divider(),
           const SyncSettingsTile(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            minTileHeight: 56,
+            leading: const Icon(Icons.lightbulb_outline_rounded, color: Palette.ink),
+            title: const Text('Request a feature', style: TextStyle(fontSize: 16)),
+            subtitle: const Text('Tell us what would make ETP better'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FeatureRequestsScreen())),
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             minTileHeight: 56,
