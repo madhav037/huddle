@@ -57,6 +57,8 @@ void main() {
     await pump(tester, const CalendarScreen());
     expect(find.text('Everyone'), findsOneWidget);
     await pump(tester, EventEditorScreen(initialDay: day, kind: 'plan'));
+    expect(find.text('Repeats'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text("Who's in?"), 300);
     expect(find.text("Who's in?"), findsOneWidget);
     await pump(tester, const LoginScreen());
     expect(find.text('Ask your admin for an account.'), findsOneWidget);

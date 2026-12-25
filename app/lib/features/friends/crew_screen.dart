@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../requests/feature_requests_screen.dart';
 import 'admin_screen.dart';
 import 'common.dart';
 import 'list_editor.dart';
@@ -158,6 +159,8 @@ class _CrewScreenState extends State<CrewScreen> {
                     icon: const Icon(Icons.manage_accounts_outlined),
                     label: const Text('Add and manage people'),
                   ),
+                  const SizedBox(height: 10),
+                  const FeatureRequestsRow(),
                 ],
               ],
             ),

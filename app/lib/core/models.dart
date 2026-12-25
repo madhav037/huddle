@@ -102,6 +102,20 @@ class PollOption {
       );
 }
 
+/// How an event repeats (docs/api.md). [until] is an inclusive local day.
+class Repeat {
+  final String freq; // daily | weekly | monthly | yearly
+  final int interval; // 1..99
+  final String? until; // YYYY-MM-DD
+  const Repeat(this.freq, {this.interval = 1, this.until});
+
+  static Repeat? fromJson(dynamic j) => j is Map<String, dynamic>
+      ? Repeat(j['freq'] as String, interval: (j['interval'] ?? 1) as int, until: j['until'] as String?)
+      : null;
+
+  Map<String, dynamic> toJson() => {'freq': freq, 'interval': interval, 'until': until};
+}
+
 /// An event as the viewer is allowed to see it. When [busy] is true only
 /// id/owner/time fields are set: the owner hid the details from this viewer.
 class EventView {
@@ -124,6 +138,8 @@ class EventView {
   final int commentCount;
   final String? coverUrl;
   final List<PollOption> pollOptions; // only on EventDetail
+  final Repeat? repeat;
+  final DateTime? seriesStart; // first occurrence's start; == startsAt unless repeating
 
   const EventView({
     required this.id,
@@ -145,6 +161,8 @@ class EventView {
     this.commentCount = 0,
     this.coverUrl,
     this.pollOptions = const [],
+    this.repeat,
+    this.seriesStart,
   });
 
   factory EventView.fromJson(Map<String, dynamic> j) => EventView(
@@ -171,6 +189,8 @@ class EventView {
         pollOptions: (j['poll_options'] as List? ?? [])
             .map((p) => PollOption.fromJson(p as Map<String, dynamic>))
             .toList(),
+        repeat: Repeat.fromJson(j['repeat']),
+        seriesStart: _dtOrNull(j['series_start']),
       );
 
   bool isAttendee(int userId) => attendees.any((a) => a.userId == userId);
@@ -195,6 +215,7 @@ class EventDraft {
   List<int> listIds;
   List<int> attendeeIds;
   String? color;
+  Repeat? repeat;
 
   EventDraft({
     required this.title,
@@ -208,6 +229,7 @@ class EventDraft {
     List<int>? listIds,
     List<int>? attendeeIds,
     this.color,
+    this.repeat,
   })  : listIds = listIds ?? [],
         attendeeIds = attendeeIds ?? [];
 
@@ -223,6 +245,7 @@ class EventDraft {
         listIds: [...e.listIds],
         attendeeIds: e.attendees.map((a) => a.userId).toList(),
         color: e.color,
+        repeat: e.repeat,
       );
 
   Map<String, dynamic> toJson() => {
@@ -237,6 +260,7 @@ class EventDraft {
         'list_ids': listIds,
         'attendee_ids': attendeeIds,
         'color': color,
+        'repeat': repeat?.toJson(),
       };
 }
 
