@@ -33,12 +33,27 @@ User = { id, username, display_name, color: "#RRGGBB", avatar_url|null,
 `PATCH /admin/users/:id` any of `{display_name, color, password, is_admin, active}` → `User`
 (Admin cannot deactivate or un-admin themselves.)
 
-## Friend lists (private to owner)
-`GET /lists` → `[List]`
-`POST /lists` `{name, emoji?, member_ids: [id]}` → `List`
-`PATCH /lists/:id` any of `{name, emoji, member_ids}` → `List`
-`DELETE /lists/:id` → `{ok:true}`
-`List = { id, name, emoji|null, member_ids: [id] }`
+## Groups (friend lists)
+A group is shared by default: its members see it in their app (name, emoji, owner, members), get a
+push when added ("<owner> added you to <name>"), can share their own events with it, and can leave.
+A `secret` group is visible only to its owner (the original private-list behaviour) and only the
+owner can share events with it. Groups that existed before this change are migrated as `secret: true`
+so nothing is exposed retroactively.
+
+`GET /lists` → `[List]`: groups I own + non-secret groups I'm a member of. Owned first, then by name.
+`POST /lists` `{name, emoji?, member_ids: [id], secret?: false}` → `List`
+`PATCH /lists/:id` (owner only) any of `{name, emoji, member_ids, secret}` → `List`.
+  Newly added members of a non-secret group (or everyone, when secret flips to false) get the push.
+`DELETE /lists/:id` (owner only) → `{ok:true}`
+`POST /lists/:id/leave` (member of a non-secret group, not the owner) → `{ok:true}`
+`List = { id, name, emoji|null, owner_id, secret, member_ids: [id] }`
+  `member_ids` never includes the owner; the owner is implicitly in their own group.
+
+Event visibility with groups: viewer sees an event with visibility=`lists` if, for any of its lists,
+the viewer is a member OR the viewer is that list's owner (owner ≠ event owner when a member shared
+with someone else's group). `list_ids` on POST/PATCH may contain groups the event owner owns, or
+non-secret groups they're a member of; anything else → 400.
+Leaving a group or a group turning secret doesn't rewrite events already shared with it.
 
 ## Events
 `kind`: `event` | `plan` (has invites/RSVP) | `trip` (multi-day plan)
