@@ -3,6 +3,7 @@ import { publicRoutes, routes as account } from './routes/account.js';
 import { routes as lists } from './routes/lists.js';
 import { routes as events } from './routes/events.js';
 import { routes as media } from './routes/media.js';
+import { routes as featureRequests } from './routes/feature-requests.js';
 import { HttpError } from './validate.js';
 
 export const app = express();
@@ -25,6 +26,7 @@ app.use(account); // installs requireAuth for everything below
 app.use(lists);
 app.use(events);
 app.use(media);
+app.use(featureRequests);
 
 app.use((req, res) => res.status(404).json({ error: 'not found' }));
 
