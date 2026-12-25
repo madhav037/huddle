@@ -6,6 +6,7 @@ import '../events/ui.dart';
 import 'calendar_data.dart';
 import 'calendar_items.dart';
 import 'calendar_math.dart';
+import 'free_finder.dart';
 
 /// Upcoming days that have something on, grouped under day headings. Loads a
 /// month at a time as you scroll.
@@ -13,9 +14,11 @@ class AgendaView extends StatefulWidget {
   final DateTime start;
   final CalendarData data;
   final List<User> visible;
+  final List<User> crew; // who the free faces count
+  final ValueChanged<DateTime> onNew; // tapped a day heading
   final bool everyone;
   final ValueChanged<EventView> onOpen;
-  const AgendaView({super.key, required this.start, required this.data, required this.visible, this.everyone = true, required this.onOpen});
+  const AgendaView({super.key, required this.start, required this.data, required this.visible, required this.crew, required this.onNew, this.everyone = true, required this.onOpen});
   @override
   State<AgendaView> createState() => _AgendaViewState();
 }
@@ -33,16 +36,33 @@ class _AgendaViewState extends State<AgendaView> {
     data.ensure(_from, _to);
     final loading = data.loadingIn(_from, _to);
     final error = data.errorIn(_from, _to);
-    final spans = collectItems(data.eventsIn(_from, _to), widget.visible, _from, _to, everyone: widget.everyone);
+    final events = data.eventsIn(_from, _to);
+    final spans = collectItems(events, widget.visible, _from, _to, everyone: widget.everyone);
 
     // Flatten into heading + rows, only for days with something on.
     final rows = <Widget>[];
     for (var d = _from; d.isBefore(_to); d = addDays(d, 1)) {
       final items = itemsOn(spans, d);
       if (items.isEmpty) continue;
-      rows.add(Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-        child: Text(dayHeading(d), style: HuddleTheme.display(18)),
+      final free = [for (final m in freeTonight(widget.crew, events, d)) m.id];
+      final day = d;
+      rows.add(Semantics(
+        button: true,
+        label: '${dayHeading(d)}, ${free.length} free tonight. Add something',
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: () => widget.onNew(day),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+            child: Row(children: [
+              Expanded(child: Text(dayHeading(d), style: HuddleTheme.display(18))),
+              FaceStack(free, size: 24, max: 5),
+              const SizedBox(width: 6),
+              Text('${free.length} free',
+                  style: const TextStyle(color: freeGreenText, fontWeight: FontWeight.w800, fontSize: 13)),
+            ]),
+          ),
+        ),
       ));
       for (final item in items) {
         rows.add(ItemTile(item, day: d, onTap: item is EventItem ? () => widget.onOpen(item.event) : null));
