@@ -141,7 +141,7 @@ List<ReminderTarget> reminderTargets(List<EventView> events, int me, DateTime no
   final seen = <int>{};
   final out = <ReminderTarget>[];
   for (final e in events) {
-    if (e.busy) continue;
+    if (e.busy || e.source == 'device') continue; // the phone's own calendar already reminds
     if (e.ownerId != me && e.rsvpOf(me) != 'going') continue;
     if (!e.startsAt.isAfter(now) || e.startsAt.isAfter(now.add(ReminderService.horizon))) continue;
     // All-day: 9:00 on the day (or the day before for the 1-day option), not at midnight.

@@ -33,6 +33,13 @@ void main() {
     expect(t.first.body, 'Starts at 18:00 · Cafe');
   });
 
+  test('skips events imported from the phone calendar', () {
+    final phone = EventView(
+        id: 9, ownerId: me, startsAt: DateTime(2026, 12, 25, 18), endsAt: DateTime(2026, 12, 25, 19),
+        allDay: false, busy: false, title: 'Dentist', source: 'device');
+    expect(reminderTargets([phone], me, now, lead), isEmpty);
+  });
+
   test('skips past reminder times and events beyond 14 days', () {
     final t = reminderTargets([
       ev(1, DateTime(2026, 12, 25, 12, 20)), // reminder would be 11:50, already gone
