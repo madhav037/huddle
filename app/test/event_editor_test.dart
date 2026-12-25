@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:huddle/core/models.dart';
 import 'package:huddle/features/events/event_editor_screen.dart';
 
 void main() {
@@ -16,6 +17,7 @@ void main() {
     String visibility = 'everyone',
     Set<int> lists = const {4},
     Set<int> attendees = const {1, 3, 2},
+    Repeat? repeat,
   }) =>
       buildDraft(
         title: title,
@@ -30,6 +32,7 @@ void main() {
         listIds: lists,
         attendeeIds: attendees,
         myId: 1,
+        repeat: repeat,
       );
 
   test('timed plan: invitees without me, sorted; lists cleared unless "lists"', () {
@@ -58,5 +61,28 @@ void main() {
     expect(build(start: nine, end: seven).$2, isNotNull);
     expect(build(visibility: 'lists', lists: {}).$2, isNotNull);
     expect(build(start: seven, end: seven, endDay: DateTime(2026, 12, 25)).$2, isNull);
+  });
+
+  test('repeat goes out per the contract, null when none', () {
+    expect((build().$1.toJson() as Map<String, dynamic>)['repeat'], isNull);
+    final json = build(repeat: const Repeat('weekly', interval: 2, until: '2027-03-01')).$1.toJson() as Map<String, dynamic>;
+    expect(json['repeat'], {'freq': 'weekly', 'interval': 2, 'until': '2027-03-01'});
+    expect((build(repeat: const Repeat('daily')).$1.toJson() as Map)['repeat'], {'freq': 'daily', 'interval': 1, 'until': null});
+  });
+
+  test('repeat must not end before it starts', () {
+    expect(build(repeat: const Repeat('daily', until: '2026-12-23')).$2, isNotNull);
+    expect(build(repeat: const Repeat('daily', until: '2026-12-24')).$2, isNull);
+  });
+
+  test('EventView parses repeat and series start', () {
+    final e = EventView.fromJson({
+      'id': 1, 'owner_id': 2, 'starts_at': '2027-01-07T13:30:00.000Z', 'ends_at': '2027-01-07T14:30:00.000Z',
+      'busy': false, 'title': 'Gym', 'repeat': {'freq': 'weekly'}, 'series_start': '2026-12-31T13:30:00.000Z',
+    });
+    expect(e.repeat!.freq, 'weekly');
+    expect(e.repeat!.interval, 1);
+    expect(e.seriesStart, DateTime.parse('2026-12-31T13:30:00.000Z').toLocal());
+    expect(EventDraft.fromEvent(e).repeat!.freq, 'weekly');
   });
 }

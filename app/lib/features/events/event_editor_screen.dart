@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../calendar/calendar_math.dart';
+import '../friends/groups.dart';
 import 'ui.dart';
 
 /// Builds the POST/PATCH body from the form. All-day events go out as local
@@ -26,6 +27,7 @@ import 'ui.dart';
   required Set<int> attendeeIds,
   String? color,
   int? myId,
+  Repeat? repeat,
 }) {
   if (title.trim().isEmpty) return (null, 'Give it a name');
   final s = allDay
@@ -35,7 +37,10 @@ import 'ui.dart';
       ? addDays(endDay, 1)
       : DateTime(endDay.year, endDay.month, endDay.day, endTime.hour, endTime.minute);
   if (!e.isAfter(s)) return (null, 'It has to end after it starts');
-  if (visibility == 'lists' && listIds.isEmpty) return (null, 'Pick at least one list, or choose another option');
+  if (visibility == 'lists' && listIds.isEmpty) return (null, 'Pick at least one group, or turn group sharing off');
+  if (repeat?.until != null && repeat!.until!.compareTo(dayKey(startDay)) < 0) {
+    return (null, 'The repeat has to end after it starts');
+  }
   String? orNull(String v) => v.trim().isEmpty ? null : v.trim();
   return (
     EventDraft(
@@ -50,10 +55,16 @@ import 'ui.dart';
       listIds: visibility == 'lists' ? (listIds.toList()..sort()) : [],
       attendeeIds: kind == 'event' ? [] : (attendeeIds.where((id) => id != myId).toList()..sort()),
       color: color,
+      repeat: repeat,
     ),
     null
   );
 }
+
+/// Everything starts public. "Keep it secret" hides details (others see Busy);
+/// sharing with groups is a secret event that some groups can still see.
+String visibilityFor({required bool secret, bool groups = false}) =>
+    !secret ? 'everyone' : (groups ? 'lists' : 'private');
 
 // Pops with the saved EventView (or null when cancelled or deleted).
 // kind: 'event' | 'plan' | 'trip'
@@ -79,6 +90,11 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
   final _attendeeIds = <int>{};
   String? _color;
   bool _saving = false;
+  String _freq = 'none'; // none | daily | weekly | monthly | yearly
+  int _interval = 1;
+  DateTime? _until;
+  bool _seriesLoaded = false; // existing events are re-read so a repeat's first occurrence is edited
+  Object? _seriesError;
 
   List<FriendList>? _lists;
   Object? _listsError;
@@ -88,19 +104,8 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
     super.initState();
     final e = widget.existing;
     if (e != null) {
-      _title.text = e.title ?? '';
-      _location.text = e.location ?? '';
-      _notes.text = e.notes ?? '';
-      _kind = e.kind;
-      _allDay = e.allDay;
-      _startDay = dateOnly(e.startsAt);
-      _endDay = e.allDay ? addDays(allDayEnd(e), -1) : dateOnly(e.endsAt);
-      _startTime = TimeOfDay.fromDateTime(e.startsAt);
-      _endTime = TimeOfDay.fromDateTime(e.endsAt);
-      _visibility = e.visibility;
-      _listIds.addAll(e.listIds);
-      _attendeeIds.addAll(e.attendees.map((a) => a.userId));
-      _color = e.color;
+      _fill(e);
+      _loadSeries();
     } else {
       _kind = widget.kind;
       _allDay = _kind == 'trip';
@@ -111,6 +116,49 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
     }
     _loadLists();
   }
+
+  void _fill(EventView e) {
+    _title.text = e.title ?? '';
+    _location.text = e.location ?? '';
+    _notes.text = e.notes ?? '';
+    _kind = e.kind;
+    _allDay = e.allDay;
+    _startDay = dateOnly(e.startsAt);
+    _endDay = e.allDay ? addDays(allDayEnd(e), -1) : dateOnly(e.endsAt);
+    _startTime = TimeOfDay.fromDateTime(e.startsAt);
+    _endTime = TimeOfDay.fromDateTime(e.endsAt);
+    _visibility = e.visibility;
+    _color = e.color;
+    _listIds.clear();
+    _attendeeIds.clear();
+    _listIds.addAll(e.listIds);
+    _attendeeIds.addAll(e.attendees.map((a) => a.userId));
+    _freq = e.repeat?.freq ?? 'none';
+    _interval = e.repeat?.interval ?? 1;
+    _until = e.repeat?.until == null ? null : DateTime.tryParse(e.repeat!.until!);
+  }
+
+  /// An occurrence carries its own start; GET /events/:id gives the series (first occurrence).
+  Future<void> _loadSeries() async {
+    setState(() => _seriesError = null);
+    try {
+      final ev = EventView.fromJson(await Api.instance.get('/events/${widget.existing!.id}') as Map<String, dynamic>);
+      if (mounted) {
+        setState(() {
+          _fill(ev);
+          _seriesLoaded = true;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _seriesError = e);
+    }
+  }
+
+  bool get _canRepeat => widget.existing?.source != 'device';
+
+  Repeat? get _repeat => !_canRepeat || _freq == 'none'
+      ? null
+      : Repeat(_freq, interval: _interval, until: _until == null ? null : dayKey(_until!));
 
   @override
   void dispose() {
@@ -144,10 +192,11 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
       allDay: _allDay,
       kind: _kind,
       visibility: _visibility,
-      listIds: _listIds,
+      listIds: keepPickable(_listIds, _lists), // drop groups I've left: the API would refuse them
       attendeeIds: _attendeeIds,
       color: _color,
       myId: Session.instance.user?.id,
+      repeat: _repeat,
     );
     if (draft == null) return _snack(error!);
     setState(() => _saving = true);
@@ -229,7 +278,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || (widget.existing != null && !_seriesLoaded) ? null : _save,
               child: _saving
                   ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.paper))
                   : const Text('Save'),
@@ -237,7 +286,11 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
           ),
         ],
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
+      body: widget.existing != null && !_seriesLoaded
+          ? (_seriesError != null
+              ? ErrorRetry(error: _seriesError!, onRetry: _loadSeries)
+              : const Center(child: Loading()))
+          : ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
         SegmentedButton<String>(
           style: inkSegments,
           showSelectedIcon: false,
@@ -276,6 +329,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
         _whenRow('Starts', _startDay, _startTime, true),
         const SizedBox(height: 8),
         _whenRow('Ends', _endDay, _endTime, false),
+        if (_canRepeat) _repeatSection(),
         const SizedBox(height: 16),
         TextField(
           controller: _location,
@@ -306,23 +360,27 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
             ]),
         ],
         _heading('Who can see it'),
-        RadioGroup<String>(
-          groupValue: _visibility,
-          onChanged: (v) => setState(() => _visibility = v!),
-          child: const Column(children: [
-            RadioListTile(contentPadding: EdgeInsets.zero, value: 'everyone', title: Text('Everyone')),
-            RadioListTile(contentPadding: EdgeInsets.zero, value: 'lists', title: Text('Some of my lists')),
-            RadioListTile(contentPadding: EdgeInsets.zero, value: 'private', title: Text('Only me')),
-          ]),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('Keep it secret', style: HuddleTheme.display(19, weight: FontWeight.w700)),
+          subtitle: Text(_kind == 'event'
+              ? 'Others just see you’re busy, no details.'
+              : 'Others just see you’re busy, no details. People you invite still see it.'),
+          value: _visibility != 'everyone',
+          activeThumbColor: Palette.paper,
+          activeTrackColor: Palette.ink,
+          onChanged: (v) => setState(() => _visibility = visibilityFor(secret: v)),
         ),
-        if (_visibility == 'lists') _listPicker(),
-        const Padding(
-          padding: EdgeInsets.only(top: 4),
-          child: Text(
-            'Anyone who can’t see it just sees you as “Busy” — no title, no details. Invited people always see it.',
-            style: TextStyle(color: Palette.inkSoft),
+        CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: Palette.ink,
+            title: const Text('Share with some groups instead', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('People in the groups you pick see the details too.'),
+            value: _visibility == 'lists',
+            onChanged: (v) => setState(() => _visibility = visibilityFor(secret: true, groups: v ?? false)),
           ),
-        ),
+        if (_visibility == 'lists') _listPicker(),
         _heading('Colour'),
         _colorPicker(me),
         if (widget.existing != null) ...[
@@ -337,6 +395,76 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
         ],
       ]),
     );
+  }
+
+  static const _freqs = [
+    ('none', "Doesn't repeat"),
+    ('daily', 'Every day'),
+    ('weekly', 'Every week'),
+    ('monthly', 'Every month'),
+    ('yearly', 'Every year'),
+  ];
+
+  Widget _repeatSection() {
+    final unit = switch (_freq) { 'daily' => 'day', 'weekly' => 'week', 'monthly' => 'month', _ => 'year' };
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _heading('Repeats'),
+      if (widget.existing != null && _freq != 'none')
+        const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: Text('Changes apply to every repeat.', style: TextStyle(color: Palette.inkSoft)),
+        ),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (value, label) in _freqs)
+          PickChip(label: label, selected: _freq == value, onSelected: (_) => setState(() => _freq = value)),
+      ]),
+      if (_freq != 'none') ...[
+        const SizedBox(height: 14),
+        Row(children: [
+          const SizedBox(width: 56, child: Text('Every', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
+          IconButton.outlined(
+            tooltip: 'Fewer',
+            onPressed: _interval > 1 ? () => setState(() => _interval--) : null,
+            icon: const Icon(Icons.remove_rounded),
+          ),
+          SizedBox(
+            width: 44,
+            child: Text('$_interval', textAlign: TextAlign.center, style: HuddleTheme.display(22)),
+          ),
+          IconButton.outlined(
+            tooltip: 'More',
+            onPressed: _interval < 99 ? () => setState(() => _interval++) : null,
+            icon: const Icon(Icons.add_rounded),
+          ),
+          const SizedBox(width: 10),
+          Text(_interval == 1 ? unit : '${unit}s', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          const SizedBox(width: 56, child: Text('Until', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () async {
+                final d = await showDatePicker(
+                  context: context,
+                  initialDate: _until != null && !_until!.isBefore(_startDay) ? _until! : addDays(_startDay, 30),
+                  firstDate: _startDay,
+                  lastDate: DateTime(2100),
+                );
+                if (d != null) setState(() => _until = d);
+              },
+              child: Text(_until == null ? 'Forever' : DateFormat('EEE d MMM yyyy').format(_until!)),
+            ),
+          ),
+          if (_until != null)
+            IconButton(
+              tooltip: 'Repeat forever',
+              onPressed: () => setState(() => _until = null),
+              icon: const Icon(Icons.close_rounded),
+            ),
+        ]),
+      ],
+    ]);
   }
 
   Widget _heading(String text) => Padding(
@@ -364,14 +492,17 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
   Widget _listPicker() {
     if (_listsError != null) return ErrorRetry(error: _listsError!, onRetry: _loadLists);
     if (_lists == null) return const Center(child: Loading());
-    if (_lists!.isEmpty) {
-      return const Text('You haven’t made any lists yet. Make one in Crew, then come back.',
+    final groups = pickableGroups(_lists!);
+    if (groups.isEmpty) {
+      return const Text('You’re not in any groups yet. Make one in Crew, then come back.',
           style: TextStyle(color: Palette.inkSoft));
     }
     return Wrap(spacing: 8, runSpacing: 8, children: [
-      for (final l in _lists!)
+      for (final l in groups)
         PickChip(
-          label: [?l.emoji, l.name].join(' '),
+          label: l.myStatus == 'owner' || l.ownerId == null
+              ? groupLabel(l)
+              : '${groupLabel(l)} · ${Session.instance.nameOf(l.ownerId!)}’s',
           selected: _listIds.contains(l.id),
           onSelected: (v) => setState(() => v ? _listIds.add(l.id) : _listIds.remove(l.id)),
         ),

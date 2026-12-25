@@ -5,8 +5,10 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../requests/feature_requests_screen.dart';
 import 'admin_screen.dart';
 import 'common.dart';
+import 'groups.dart';
 import 'list_editor.dart';
 
 /// End of the status window for a preset: 'tonight' or 'weekend' (Sunday night).
@@ -39,13 +41,9 @@ class CrewScreen extends StatefulWidget {
 }
 
 class _CrewScreenState extends State<CrewScreen> {
-  late Future<List<FriendList>> _lists = _loadLists();
+  late Future<List<FriendList>> _lists = loadGroups();
 
-  Future<List<FriendList>> _loadLists() async => (await Api.instance.get('/lists') as List)
-      .map((j) => FriendList.fromJson(j as Map<String, dynamic>))
-      .toList();
-
-  void _reloadLists() => setState(() => _lists = _loadLists());
+  void _reloadLists() => setState(() => _lists = loadGroups());
 
   Future<void> _refresh() async {
     _reloadLists();
@@ -77,6 +75,19 @@ class _CrewScreenState extends State<CrewScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               children: [
+                FutureBuilder(
+                  future: _lists,
+                  builder: (context, snap) {
+                    final invites = snap.hasData ? splitGroups(snap.data!).invites : const <FriendList>[];
+                    if (invites.isEmpty) return const SizedBox.shrink();
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Group invites', style: HuddleTheme.display(24)),
+                      const SizedBox(height: 10),
+                      for (final g in invites) InviteCard(g, onDone: _reloadLists),
+                      const SizedBox(height: 22),
+                    ]);
+                  },
+                ),
                 const _StatusCard(),
                 const SizedBox(height: 32),
                 Text('Everyone', style: HuddleTheme.display(24)),
@@ -86,64 +97,61 @@ class _CrewScreenState extends State<CrewScreen> {
                 for (final m in members) _MemberRow(m, isMe: m.id == me?.id, note: birthdayNote(m.birthday, now)),
                 const SizedBox(height: 32),
                 Row(children: [
-                  Expanded(child: Text('Your lists', style: HuddleTheme.display(24))),
+                  Expanded(child: Text('Your groups', style: HuddleTheme.display(24))),
                   TextButton.icon(
                     onPressed: () => _editList(),
                     icon: const Icon(Icons.add_rounded),
-                    label: const Text('New list'),
+                    label: const Text('New group'),
                   ),
                 ]),
                 const Text(
-                  "Only you see your lists. Use them to choose who sees an event's details.",
+                  "Groups decide who sees an event's details and photos.",
                   style: TextStyle(color: Palette.inkSoft),
                 ),
                 const SizedBox(height: 8),
                 FutureBuilder(
                   future: _lists,
                   builder: (context, snap) {
-                    if (snap.connectionState == ConnectionState.done && snap.hasError) {
-                      return Row(children: [
-                        const Expanded(child: Text("Lists didn't load.", style: TextStyle(color: Palette.inkSoft))),
-                        TextButton(onPressed: _reloadLists, child: const Text('Try again')),
-                      ]);
-                    }
                     if (snap.connectionState != ConnectionState.done) {
                       return const Padding(
                         padding: EdgeInsets.all(16),
                         child: Center(child: CircularProgressIndicator(color: Palette.ink)),
                       );
                     }
-                    final lists = snap.data!;
-                    if (lists.isEmpty) {
-                      return const EmptyNote('No lists yet', 'Try "Close friends" or "College".');
+                    if (snap.hasError) {
+                      return Row(children: [
+                        const Expanded(child: Text("Groups didn't load.", style: TextStyle(color: Palette.inkSoft))),
+                        TextButton(onPressed: _reloadLists, child: const Text('Try again')),
+                      ]);
                     }
-                    return Column(children: [
-                      for (final l in lists)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          minTileHeight: 56,
-                          leading: Container(
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: Palette.paperDeep,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.fromBorderSide(inkSide),
-                            ),
-                            child: Text(l.emoji?.isNotEmpty == true ? l.emoji! : l.name.characters.first.toUpperCase(),
-                                style: HuddleTheme.display(20)),
-                          ),
-                          title: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                          subtitle: Text(
-                            l.memberIds.isEmpty
-                                ? 'Nobody yet'
-                                : l.memberIds.map(Session.instance.nameOf).join(', '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: const Icon(Icons.chevron_right_rounded),
+                    final g = splitGroups(snap.data!);
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (g.owned.isEmpty)
+                        const EmptyNote('No groups yet', 'Try "Udaipur trip" or "College".'),
+                      for (final l in g.owned)
+                        _GroupTile(
+                          l,
+                          subtitle: [...l.memberIds, ...l.pendingIds].isEmpty
+                              ? 'Nobody yet'
+                              : [
+                                  ...l.memberIds.map(Session.instance.nameOf),
+                                  if (l.pendingIds.isNotEmpty) '${l.pendingIds.length} invited',
+                                ].join(', '),
                           onTap: () => _editList(l),
+                        ),
+                      const SizedBox(height: 24),
+                      Text("Groups you're in", style: HuddleTheme.display(24)),
+                      const SizedBox(height: 8),
+                      if (g.joined.isEmpty)
+                        const EmptyNote('None yet', 'When a friend invites you to a group and you accept, it shows up here.'),
+                      for (final l in g.joined)
+                        _GroupTile(
+                          l,
+                          subtitle: "${l.ownerId == null ? 'Someone' : Session.instance.nameOf(l.ownerId!)}'s group",
+                          people: [?l.ownerId, ...l.memberIds],
+                          onTap: () async {
+                            if (await showGroupView(context, l)) _reloadLists();
+                          },
                         ),
                     ]);
                   },
@@ -158,6 +166,8 @@ class _CrewScreenState extends State<CrewScreen> {
                     icon: const Icon(Icons.manage_accounts_outlined),
                     label: const Text('Add and manage people'),
                   ),
+                  const SizedBox(height: 10),
+                  const FeatureRequestsRow(),
                 ],
               ],
             ),
@@ -358,4 +368,40 @@ class _StatusSheetState extends State<_StatusSheet> {
       ]),
     );
   }
+}
+
+class _GroupTile extends StatelessWidget {
+  final FriendList l;
+  final String subtitle;
+  final List<int>? people;
+  final VoidCallback onTap;
+  const _GroupTile(this.l, {required this.subtitle, this.people, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(children: [
+            GroupBadge(l),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(l.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                  ),
+                  if (l.secret) ...[const SizedBox(width: 8), const SecretTag()],
+                ]),
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.inkSoft)),
+                if (people != null && people!.isNotEmpty) ...[const SizedBox(height: 6), AvatarRow(people!)],
+              ]),
+            ),
+            const Icon(Icons.chevron_right_rounded),
+          ]),
+        ),
+      );
 }
