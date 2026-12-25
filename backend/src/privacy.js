@@ -2,6 +2,7 @@
 // memories filters through canSee(); never re-derive it elsewhere.
 import { pool } from './db.js';
 import { fail } from './validate.js';
+import { expand } from './repeat.js';
 
 // SQL predicate: viewer `v` (a $n placeholder) may see details of event alias `e`.
 export const canSee = (e, v) => `(
@@ -20,7 +21,8 @@ export const MEDIA_COLS =
   'm.id, m.user_id, m.day, m.event_id, m.kind, m.url, m.thumb_url, m.caption, m.width, m.height, m.duration, m.created_at';
 
 // Loads events matching `where` (params start at $2; $1 is the viewer) as EventViews.
-export async function loadEvents(viewerId, where, params = [], db = pool) {
+// With `window` ({from, to, tz}), repeating events become one view per occurrence in the window.
+export async function loadEvents(viewerId, where, params = [], db = pool, window = null) {
   const { rows } = await db.query(
     `SELECT e.*, ${canSee('e', '$1')} AS visible,
        (SELECT count(*) FROM media m WHERE m.event_id = e.id)::int AS media_count,
@@ -35,8 +37,19 @@ export async function loadEvents(viewerId, where, params = [], db = pool) {
      ORDER BY e.starts_at, e.id`,
     [viewerId, ...params]
   );
-  return rows.map((r) => toView(r, viewerId));
+  if (!window) return rows.map((r) => toView(r, viewerId));
+  const views = [];
+  for (const r of rows) {
+    const view = toView(r, viewerId);
+    if (!r.repeat_freq) views.push(view);
+    // Busy blocks expand too; the spread keeps their six keys.
+    else for (const o of expand({ ...r, repeat: repeatOf(r) }, window.from, window.to, window.tz)) views.push({ ...view, ...o });
+  }
+  return views.sort((a, b) => a.starts_at - b.starts_at || a.id - b.id);
 }
+
+export const repeatOf = (r) =>
+  r.repeat_freq ? { freq: r.repeat_freq, interval: r.repeat_interval, until: r.repeat_until } : null;
 
 function toView(r, viewerId) {
   const base = { id: r.id, owner_id: r.owner_id, starts_at: r.starts_at, ends_at: r.ends_at, all_day: r.all_day };
@@ -57,6 +70,8 @@ function toView(r, viewerId) {
     media_count: r.media_count,
     comment_count: r.comment_count,
     cover_url: r.cover_url,
+    repeat: repeatOf(r),
+    series_start: r.starts_at,
   };
 }
 
