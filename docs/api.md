@@ -104,7 +104,9 @@ EventView (full) =
 EventDetail = EventView(full) & { poll_options: [PollOption] }
 PollOption = { id, starts_at, ends_at, vote_user_ids: [id] }
 ```
-Attendees always see details. The owner is implicitly "going".
+Attendees see details (to decide) unless they declined; a declined attendee falls back to the
+event's visibility. Media and comments need rsvp "going" (or owner, or visibility access);
+for others media_count/comment_count are 0 and cover_url null. The owner is implicitly "going".
 
 ## Polls (date voting on a plan)
 `POST /events/:id/poll-options` `{starts_at, ends_at}` (owner or attendee) → `EventDetail`
