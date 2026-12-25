@@ -3,6 +3,11 @@ name: release
 # Manual only: the admin runs it from the Actions tab when a batch of features is ready.
 on:
   workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Release notes shown in the app (leave empty to list the commits)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -105,8 +110,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Release notes (commits since the last release)
+      - name: Release notes (the typed notes, else commits since the last release)
+        env:
+          NOTES: ${{ inputs.notes }}
         run: |
+          if [ -n "$NOTES" ]; then printf '%s\n' "$NOTES" > notes.md; cat notes.md; exit 0; fi
           prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
           git log ${prev:+$prev..}HEAD --no-merges --pretty='- %s' | head -15 > notes.md
           cat notes.md
