@@ -46,7 +46,15 @@ User = { id, username, display_name, color: "#RRGGBB", avatar_url|null,
 
 `GET /events?from=ISO&to=ISO` → `[EventView]` every member's events overlapping the window.
 `GET /events/:id` → `EventDetail` (404 if viewer can't see details)
-`POST /events` `{title, notes?, location?, starts_at, ends_at, all_day?, kind?, visibility?, list_ids?, attendee_ids?, color?}` → `EventDetail`
+`POST /events` `{title, notes?, location?, starts_at, ends_at, all_day?, kind?, visibility?, list_ids?, attendee_ids?, color?, repeat?}` → `EventDetail`
+
+`repeat` = `null` | `{freq: "daily"|"weekly"|"monthly"|"yearly", interval?: 1..99 (default 1), until?: "YYYY-MM-DD" (inclusive, local day)}`.
+`starts_at/ends_at` of a repeating event are its FIRST occurrence. `GET /events` expands repeats
+server-side (in APP_TZ, so 7pm stays 7pm across DST-free IST): one EventView per occurrence
+overlapping the window, each with the occurrence's `starts_at/ends_at` and the same `id`.
+Monthly on the 31st skips months without one; yearly on Feb 29 only in leap years.
+Edit/delete always apply to the whole series (no single-occurrence exceptions yet).
+Repeats are only allowed on `source="manual"` events.
 `PATCH /events/:id` same fields (owner only) → `EventDetail`
 `DELETE /events/:id` (owner only) → `{ok:true}`
 `POST /events/:id/rsvp` `{rsvp: "going"|"maybe"|"declined"}` (attendees only) → `EventDetail`
@@ -61,7 +69,10 @@ EventView (full) =
     visibility, list_ids: [id] (owner only, else []),
     attendees: [{user_id, rsvp: "pending"|"going"|"maybe"|"declined"}],
     color|null,  // optional override, else owner's colour
-    media_count, comment_count, cover_url|null }
+    media_count, comment_count, cover_url|null,
+    repeat|null,           // as above
+    series_start }         // first occurrence's starts_at (== starts_at for non-repeating)
+  Busy blocks of a hidden repeating event are expanded the same way (still only id/owner/times).
 
 EventDetail = EventView(full) & { poll_options: [PollOption] }
 PollOption = { id, starts_at, ends_at, vote_user_ids: [id] }
@@ -105,3 +116,10 @@ years, or same day-of-month in earlier months of this year.
 `DELETE /devices` `{token}` → `{ok:true}`
 Server pushes (never including hidden titles): invited to plan/trip, RSVP on your plan,
 new comment on a plan you're in, new poll option.
+
+## Feature requests
+`POST /feature-requests` `{title (1..120), details? (..2000)}` → `FeatureRequest`. Pushes to every admin.
+`GET /feature-requests` → `[FeatureRequest]` everyone's, newest first (the crew can see what's asked).
+`PATCH /feature-requests/:id` (admin only) `{status?, admin_note?}` → `FeatureRequest`. Pushes to the requester when status changes.
+`DELETE /feature-requests/:id` (requester or admin) → `{ok:true}`
+`FeatureRequest = { id, user_id, title, details|null, status: "new"|"planned"|"doing"|"done"|"declined", admin_note|null, created_at, updated_at }`
