@@ -72,4 +72,9 @@ void main() {
     expect(mediaLocked(ev('pending'), 1), isFalse); // owner
     expect(mediaLocked(ev('pending', vis: 'everyone'), 2), isFalse);
   });
+
+  test('saving drops groups I can no longer share with', () {
+    expect(keepPickable({2, 3, 1, 99}, all), {2, 3});
+    expect(keepPickable({99}, null), {99});
+  });
 }

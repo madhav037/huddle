@@ -244,7 +244,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
 
   String _visibilityText(EventView e) => switch (e.visibility) {
         'everyone' => 'Everyone sees the details',
-        'lists' => 'Your lists see the details (${e.listIds.length}); others see “Busy”',
+        'lists' => 'Your groups see the details (${e.listIds.length}); others see “Busy”',
         _ => 'Only you (and invitees) see the details; others see “Busy”',
       };
 

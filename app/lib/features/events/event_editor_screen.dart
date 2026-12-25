@@ -37,7 +37,7 @@ import 'ui.dart';
       ? addDays(endDay, 1)
       : DateTime(endDay.year, endDay.month, endDay.day, endTime.hour, endTime.minute);
   if (!e.isAfter(s)) return (null, 'It has to end after it starts');
-  if (visibility == 'lists' && listIds.isEmpty) return (null, 'Pick at least one list, or choose another option');
+  if (visibility == 'lists' && listIds.isEmpty) return (null, 'Pick at least one group, or turn group sharing off');
   if (repeat?.until != null && repeat!.until!.compareTo(dayKey(startDay)) < 0) {
     return (null, 'The repeat has to end after it starts');
   }
@@ -192,7 +192,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
       allDay: _allDay,
       kind: _kind,
       visibility: _visibility,
-      listIds: _listIds,
+      listIds: keepPickable(_listIds, _lists), // drop groups I've left: the API would refuse them
       attendeeIds: _attendeeIds,
       color: _color,
       myId: Session.instance.user?.id,
@@ -371,8 +371,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
           activeTrackColor: Palette.ink,
           onChanged: (v) => setState(() => _visibility = visibilityFor(secret: v)),
         ),
-        if (_visibility != 'everyone') ...[
-          CheckboxListTile(
+        CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             activeColor: Palette.ink,
@@ -381,8 +380,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
             value: _visibility == 'lists',
             onChanged: (v) => setState(() => _visibility = visibilityFor(secret: true, groups: v ?? false)),
           ),
-          if (_visibility == 'lists') _listPicker(),
-        ],
+        if (_visibility == 'lists') _listPicker(),
         _heading('Colour'),
         _colorPicker(me),
         if (widget.existing != null) ...[
@@ -449,7 +447,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
               onPressed: () async {
                 final d = await showDatePicker(
                   context: context,
-                  initialDate: _until ?? addDays(_startDay, 30),
+                  initialDate: _until != null && !_until!.isBefore(_startDay) ? _until! : addDays(_startDay, 30),
                   firstDate: _startDay,
                   lastDate: DateTime(2100),
                 );

@@ -4,6 +4,7 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../events/ui.dart' show bumpEvents;
 import 'common.dart';
 
 /// Pending group invites, for the badge on the Crew tab. Updated whenever groups load.
@@ -27,6 +28,13 @@ Future<List<FriendList>> loadGroups() async {
 /// Groups I may share an event with: my own, plus non-secret ones I've accepted.
 List<FriendList> pickableGroups(List<FriendList> all) =>
     all.where((g) => g.myStatus == 'owner' || (g.myStatus == 'accepted' && !g.secret)).toList();
+
+/// [ids] minus groups I can no longer share with (left, or turned secret). Unchanged until groups load.
+Set<int> keepPickable(Set<int> ids, List<FriendList>? groups) {
+  if (groups == null) return ids;
+  final ok = pickableGroups(groups).map((g) => g.id).toSet();
+  return ids.where(ok.contains).toSet();
+}
 
 /// Members matching [query] by display name or username (a leading @ is ignored).
 List<User> searchPeople(List<User> people, String query) {
@@ -123,6 +131,7 @@ class _InviteCardState extends State<InviteCard> {
     setState(() => _busy = true);
     try {
       await Api.instance.post('/lists/${widget.g.id}/$action');
+      bumpEvents(); // shared events flip between Busy and visible
       if (mounted) toast(context, action == 'accept' ? "You're in ${widget.g.name}" : 'Invite declined');
       widget.onDone();
     } on ApiException catch (e) {
@@ -210,6 +219,7 @@ class _GroupViewState extends State<_GroupView> {
     });
     try {
       await Api.instance.post('/lists/${widget.g.id}/leave');
+      bumpEvents();
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
