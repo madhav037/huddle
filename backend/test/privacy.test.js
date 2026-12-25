@@ -110,6 +110,7 @@ test('privacy: visibility "lists" end to end', async () => {
     assert.ok(!sent.at(-1).tokens.includes('tok-attendee'), 'deactivated users are not pushed');
     assert.ok(sent.every((s) => !s.tokens.includes('tok-outsider')), 'outsider is never pushed');
   } finally {
+    await push.idle();
     push.send = realSend;
   }
 });

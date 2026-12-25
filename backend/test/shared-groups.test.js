@@ -26,7 +26,7 @@ test('shared groups: invites must be accepted; only accepted members and the own
 
     const g = (await api('POST', '/lists', { token: owner.token, body: { name: 'Crew', member_ids: [ana.id, ben.id] } })).body;
     assert.equal(g.secret, false);
-    assert.deepEqual([g.member_ids, g.pending_ids, g.my_status], [[], [ana.id, ben.id], 'owner']);
+    assert.deepEqual([g.member_ids, g.pending_ids, g.my_status], [[], [ana.id, ben.id].sort((a, b) => a - b), 'owner']);
     await push.idle();
     assert.deepEqual(sent.flatMap((s) => s.tokens).sort(), [`tok-${ana.id}`, `tok-${ben.id}`].sort());
     assert.ok(sent.every((s) => s.body === 'gown invited you to Crew'));
@@ -84,6 +84,7 @@ test('shared groups: invites must be accepted; only accepted members and the own
     assert.equal((await api('POST', `/lists/${g.id}/leave`, { token: owner.token })).status, 400);
     assert.ok(sent.every((s) => !s.tokens.includes(`tok-${out.id}`)));
   } finally {
+    await push.idle();
     push.send = realSend;
   }
 });
@@ -110,6 +111,7 @@ test('shared groups: secret groups are direct-add, silent and owner-only', async
     const e = (await api('POST', '/events', { token: owner.token, body: ev('Secret share', [s.id]) })).body;
     assert.equal(await sees(mem, e.id), 'Secret share', 'members of a secret group still see what the owner shares');
   } finally {
+    await push.idle();
     push.send = realSend;
   }
 });
@@ -144,6 +146,7 @@ test('shared groups: secret flip rules', async () => {
     assert.equal(await sees(acc, e.id), 'busy', 'pending again until they re-accept');
     assert.equal((await listOf(acc, g.id)).my_status, 'pending');
   } finally {
+    await push.idle();
     push.send = realSend;
   }
 });

@@ -72,6 +72,7 @@ test('trip privacy: declined is busy; pending/maybe see details but not photos o
     assert.equal(back.body.title, 'Udaipur trip');
     assert.equal(back.body.media_count, 1);
   } finally {
+    await push.idle();
     push.send = realSend;
   }
 });
