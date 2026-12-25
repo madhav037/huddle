@@ -20,7 +20,7 @@ test('privacy: visibility "lists" end to end', async () => {
       assert.equal((await api('POST', '/devices', { token: u.token, body: { token: t, platform: 'android' } })).status, 200);
     }
 
-    const list = (await api('POST', '/lists', { token: owner.token, body: { name: 'close', member_ids: [member.id] } })).body;
+    const list = (await api('POST', '/lists', { token: owner.token, body: { name: 'close', member_ids: [member.id], secret: true } })).body;
     const created = await api('POST', '/events', {
       token: owner.token,
       body: {
@@ -59,10 +59,11 @@ test('privacy: visibility "lists" end to end', async () => {
     assert.equal((await api('GET', `/events/${id}`, { token: outsider.token })).status, 404);
     assert.equal((await api('POST', `/events/${id}/comments`, { token: member.token, body: { body: 'count me in' } })).status, 200);
     await push.idle();
-    const commentPush = sent.at(-1);
-    assert.deepEqual(commentPush.tokens.sort(), ['tok-attendee', 'tok-owner']);
+    assert.deepEqual(sent.at(-1).tokens, ['tok-owner'], 'a still-pending attendee is not pushed comments');
     assert.equal((await api('GET', `/events/${id}/comments`, { token: outsider.token })).status, 404);
     assert.equal((await api('POST', `/events/${id}/comments`, { token: outsider.token, body: { body: 'hi' } })).status, 404);
+    assert.equal((await api('GET', `/events/${id}/comments`, { token: attendee.token })).status, 403, 'pending: no chat yet');
+    await api('POST', `/events/${id}/rsvp`, { token: attendee.token, body: { rsvp: 'going' } });
     const comments = await api('GET', `/events/${id}/comments`, { token: attendee.token });
     assert.equal(comments.body.length, 1);
 

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { query } from '../db.js';
-import { canSee, mediaVisible, loadEvents, visibleEvent, MEDIA_COLS } from '../privacy.js';
+import { canSee, mediaVisible, loadEvents, mediaEvent, MEDIA_COLS } from '../privacy.js';
 import * as v from '../validate.js';
 import { fail, has } from '../validate.js';
 
@@ -41,8 +41,8 @@ routes.post('/media', async (req, res) => {
   const width = has(b, 'width') ? v.int(b.width, 'width', { max: 100000, nullable: true }) : null;
   const height = has(b, 'height') ? v.int(b.height, 'height', { max: 100000, nullable: true }) : null;
   const duration = has(b, 'duration') ? v.num(b.duration, 'duration', { max: 3600, nullable: true }) : null;
-  // You can only pin media to an event whose details you can see.
-  if (eventId) await visibleEvent(req.user.id, eventId);
+  // You can only pin media to an event whose photos you may see.
+  if (eventId) await mediaEvent(req.user.id, eventId);
   const { rows } = await query(
     `INSERT INTO media (user_id, day, event_id, kind, url, thumb_url, public_id, caption, width, height, duration)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${MEDIA_COLS.replaceAll('m.', '')}`,
@@ -65,7 +65,7 @@ routes.get('/media', async (req, res) => {
 
 routes.get('/events/:id/media', async (req, res) => {
   const id = v.idParam(req.params.id);
-  await visibleEvent(req.user.id, id);
+  await mediaEvent(req.user.id, id);
   const { rows } = await query(
     `SELECT ${MEDIA_COLS} FROM media m WHERE m.event_id = $1 ORDER BY m.created_at DESC, m.id DESC`,
     [id]

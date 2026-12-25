@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query, tx } from '../db.js';
-import { loadEvents, loadDetail, visibleEvent, eventParticipants } from '../privacy.js';
+import { loadEvents, loadDetail, visibleEvent, mediaEvent, eventParticipants } from '../privacy.js';
 import { notify } from '../push.js';
 import { appTz, dayIn } from './media.js';
 import * as v from '../validate.js';
@@ -54,8 +54,13 @@ function parseEvent(b, partial) {
 }
 
 async function setLists(db, ownerId, eventId, listIds) {
-  const { rows } = await db.query('SELECT id FROM lists WHERE id = ANY($1) AND owner_id = $2', [listIds, ownerId]);
-  if (rows.length !== listIds.length) fail(400, 'list_ids must be your own lists');
+  // Groups the event owner owns, or shared (non-secret) groups where they are accepted.
+  const { rows } = await db.query(
+    `SELECT id FROM lists l WHERE id = ANY($1) AND (owner_id = $2 OR (NOT secret AND EXISTS (
+       SELECT 1 FROM list_members lm WHERE lm.list_id = l.id AND lm.user_id = $2 AND lm.status = 'accepted')))`,
+    [listIds, ownerId]
+  );
+  if (rows.length !== listIds.length) fail(400, 'list_ids must be your groups or shared groups you are in');
   await db.query('DELETE FROM event_lists WHERE event_id = $1', [eventId]);
   await db.query('INSERT INTO event_lists (event_id, list_id) SELECT $1, unnest($2::int[])', [eventId, listIds]);
 }
@@ -79,8 +84,8 @@ function inviteNotify(user, event, newIds) {
   notify(newIds, `New ${event.kind}`, `${user.display_name} invited you to ${event.title}`, { event_id: String(event.id) });
 }
 
-async function participantNotify(user, eventId, title, body) {
-  const ids = await eventParticipants(eventId);
+async function participantNotify(user, eventId, title, body, rsvps) {
+  const ids = await eventParticipants(eventId, rsvps);
   notify(ids.filter((id) => id !== user.id), title, body, { event_id: String(eventId) });
 }
 
@@ -167,11 +172,21 @@ const RSVP_TEXT = { going: 'is going to', maybe: 'might come to', declined: "can
 routes.post('/events/:id/rsvp', async (req, res) => {
   const id = v.idParam(req.params.id);
   const rsvp = v.oneOf(req.body.rsvp, 'rsvp', ['going', 'maybe', 'declined']);
-  const e = await visibleEvent(req.user.id, id);
-  if (!e.is_attendee) fail(403, 'only attendees can RSVP');
+  // Any attendee may RSVP, even after declining (when the details are hidden from them again).
+  const { rows } = await query(
+    `SELECT e.owner_id, e.title FROM events e JOIN users u ON u.id = e.owner_id AND u.active
+     JOIN event_attendees a ON a.event_id = e.id AND a.user_id = $1 WHERE e.id = $2`,
+    [req.user.id, id]
+  );
+  if (!rows[0]) {
+    await visibleEvent(req.user.id, id); // 404 if they can't see it at all
+    fail(403, 'only attendees can RSVP');
+  }
   await query('UPDATE event_attendees SET rsvp = $1 WHERE event_id = $2 AND user_id = $3', [rsvp, id, req.user.id]);
-  notify([e.owner_id], 'RSVP', `${req.user.display_name} ${RSVP_TEXT[rsvp]} ${e.title}`, { event_id: String(id) });
-  res.json(await loadDetail(req.user.id, id));
+  notify([rows[0].owner_id], 'RSVP', `${req.user.display_name} ${RSVP_TEXT[rsvp]} ${rows[0].title}`, { event_id: String(id) });
+  // After declining they may only see the busy block.
+  const [view] = await loadEvents(req.user.id, 'e.id = $2', [id]);
+  res.json(view.busy ? view : await loadDetail(req.user.id, id));
 });
 
 // ---- polls ----
@@ -222,7 +237,7 @@ routes.delete('/poll-options/:id', async (req, res) => {
 
 routes.get('/events/:id/comments', async (req, res) => {
   const id = v.idParam(req.params.id);
-  await visibleEvent(req.user.id, id);
+  await mediaEvent(req.user.id, id);
   const { rows } = await query(
     'SELECT id, user_id, body, created_at FROM comments WHERE event_id = $1 ORDER BY created_at, id',
     [id]
@@ -232,7 +247,7 @@ routes.get('/events/:id/comments', async (req, res) => {
 
 routes.post('/events/:id/comments', async (req, res) => {
   const id = v.idParam(req.params.id);
-  const e = await visibleEvent(req.user.id, id);
+  const e = await mediaEvent(req.user.id, id);
   const body = v.text(req.body.body, 'body', { max: 2000 });
   const { rows } = await query(
     'INSERT INTO comments (event_id, user_id, body) VALUES ($1, $2, $3) RETURNING id, user_id, body, created_at',
@@ -240,7 +255,7 @@ routes.post('/events/:id/comments', async (req, res) => {
   );
   if (isPlan(e.kind)) {
     const snippet = body.length > 100 ? `${body.slice(0, 99)}…` : body;
-    await participantNotify(req.user, id, e.title, `${req.user.display_name}: ${snippet}`);
+    await participantNotify(req.user, id, e.title, `${req.user.display_name}: ${snippet}`, ['going']);
   }
   res.json(rows[0]);
 });
