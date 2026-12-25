@@ -6,6 +6,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../events/ui.dart';
 import 'calendar_items.dart';
+import 'holidays.dart';
 import 'calendar_math.dart';
 import 'free_finder.dart';
 
@@ -116,8 +117,9 @@ class MonthPage extends StatelessWidget {
         if (item is EventItem) item.event.busy ? Colors.white : eventColor(item.event),
     ];
     final fg = level == 3 ? Colors.white : Palette.ink;
+    final holiday = holidayOn(day);
     final label = '${DateFormat('EEEE d MMMM').format(day)}, $free of ${counted.length} free tonight'
-        '${dots.isEmpty ? '' : ', ${dots.length} on'}';
+        '${holiday == null ? '' : ', $holiday'}${dots.isEmpty ? '' : ', ${dots.length} on'}';
     return Padding(
       padding: const EdgeInsets.all(_gap / 2),
       child: Semantics(
@@ -149,7 +151,14 @@ class MonthPage extends StatelessWidget {
                     Text('${day.day}', style: HuddleTheme.display(19, color: fg)),
                     const Spacer(),
                     Row(children: [
-                      for (final c in dots.take(3))
+                      // Public holidays (days off) get a filled star, festivals an outline.
+                      if (holiday != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 1),
+                          child: Icon(isPublicHoliday(day) ? Icons.star_rounded : Icons.star_outline_rounded,
+                              size: 9, color: level == 3 ? Colors.white : Palette.tomato),
+                        ),
+                      for (final c in dots.take(holiday == null ? 3 : 2))
                         Container(
                           width: 7,
                           height: 7,

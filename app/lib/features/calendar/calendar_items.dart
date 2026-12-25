@@ -21,7 +21,8 @@ class EventItem extends CalItem {
 
 class HolidayItem extends CalItem {
   final String name;
-  const HolidayItem(this.name);
+  final bool public; // a day off, not just a festival
+  const HolidayItem(this.name, {this.public = true});
 }
 
 class BirthdayItem extends CalItem {
@@ -40,7 +41,7 @@ List<Span> collectItems(List<EventView> events, List<User> visible, DateTime fro
   final out = <Span>[];
   for (var d = dateOnly(from); d.isBefore(to); d = addDays(d, 1)) {
     final h = holidayOn(d);
-    if (h != null) out.add((HolidayItem(h), d, d));
+    if (h != null) out.add((HolidayItem(h, public: isPublicHoliday(d)), d, d));
     for (final b in birthdaysOn(visible, d)) {
       out.add((BirthdayItem(b), d, d));
     }
@@ -125,10 +126,10 @@ class ItemTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (String time, String title, String? sub, Widget swatch) = switch (item) {
-      HolidayItem(:final name) => (
+      HolidayItem(:final name, :final public) => (
           'All day',
           name,
-          'Holiday',
+          public ? 'Public holiday' : 'Festival',
           const _Swatch(color: Palette.paper, icon: Icons.celebration_outlined, iconColor: Palette.ink),
         ),
       BirthdayItem(:final user) => (

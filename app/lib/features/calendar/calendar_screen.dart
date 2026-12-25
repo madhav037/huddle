@@ -12,6 +12,7 @@ import '../profile/profile_screen.dart';
 import 'agenda_view.dart';
 import 'calendar_data.dart';
 import 'calendar_items.dart';
+import 'holidays.dart';
 import 'calendar_math.dart';
 import 'day_view.dart';
 import 'month_view.dart';
@@ -65,6 +66,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void initState() {
     super.initState();
     _data.addListener(_rebuild);
+    holidaysChanged.addListener(_rebuild);
     eventsChanged.addListener(_data.clear);
     // Session.restore leaves members empty if the server was asleep at start.
     if (Session.instance.members.isEmpty) Session.instance.refreshMembers().ignore();
@@ -74,6 +76,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   @override
   void dispose() {
     _data.removeListener(_rebuild);
+    holidaysChanged.removeListener(_rebuild);
     eventsChanged.removeListener(_data.clear);
     _pager.dispose();
     super.dispose();
