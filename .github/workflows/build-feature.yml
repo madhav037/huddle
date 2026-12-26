@@ -65,6 +65,8 @@ jobs:
       - run: flutter pub get
         working-directory: app
 
+      - name: Tools Claude's command sandbox needs
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq socat bubblewrap > /dev/null
       - name: Claude builds it
         uses: anthropics/claude-code-action@v1
         env:
@@ -89,6 +91,8 @@ jobs:
         run: |
           git add -A
           if git diff --cached --quiet; then echo "Claude changed nothing"; exit 1; fi
+          # A design note alone is not a build: it must change the app or the server.
+          if ! git diff --cached --name-only | grep -qE '^(app|backend)/'; then echo "Claude only wrote notes, no app or server change"; exit 1; fi
           if git diff --cached --name-only | grep -E '^(\.github/|\.claude/)'; then echo "workflow and Claude config files are off limits"; exit 1; fi
           (cd backend && npm test)
           (cd app && flutter analyze --no-fatal-infos && flutter test)
