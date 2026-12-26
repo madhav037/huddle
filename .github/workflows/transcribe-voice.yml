@@ -34,14 +34,18 @@ jobs:
           echo "::add-mask::$url"
           [[ "$url" == https://res.cloudinary.com/* ]] || { echo "not a Cloudinary upload"; exit 1; }
           curl -fsSL -m 120 --max-filesize 50000000 -o "$RUNNER_TEMP/note" "$url"
-          python - "$RUNNER_TEMP/note" > "$RUNNER_TEMP/transcript.txt" <<'PY'
+          # ffmpeg (preinstalled) decodes to 16 kHz mono floats, so Whisper never touches PyAV.
+          ffmpeg -nostdin -loglevel error -i "$RUNNER_TEMP/note" -ac 1 -ar 16000 -f f32le "$RUNNER_TEMP/note.raw"
+          python - "$RUNNER_TEMP/note.raw" > "$RUNNER_TEMP/transcript.txt" <<'PY'
           import sys
+          import numpy as np
           from faster_whisper import WhisperModel
+          audio = np.fromfile(sys.argv[1], dtype=np.float32)
           model = WhisperModel('small', device='cpu', compute_type='int8')
-          segs, info = model.transcribe(sys.argv[1], vad_filter=True)
+          segs, info = model.transcribe(audio, vad_filter=True)
           text = ' '.join(s.text.strip() for s in segs).strip()
           if info.language != 'en' and text:
-              eng, _ = model.transcribe(sys.argv[1], task='translate', vad_filter=True)
+              eng, _ = model.transcribe(audio, task='translate', vad_filter=True)
               text = f"{text}\n\nIn English: {' '.join(s.text.strip() for s in eng).strip()}"
           print(text or '(no speech heard)')
           PY
