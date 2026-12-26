@@ -10,6 +10,7 @@ import '../reminders/reminder_tile.dart';
 import '../requests/feature_requests_screen.dart';
 import '../sync/sync_settings_tile.dart';
 import '../update/update_tile.dart';
+import '../update/whats_new_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -129,6 +130,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SyncSettingsTile(),
           const ReminderSettingTile(),
           const UpdateCheckTile(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            minTileHeight: 56,
+            leading: const Icon(Icons.history_rounded, color: Palette.ink),
+            title: const Text("What's new", style: TextStyle(fontSize: 16)),
+            subtitle: const Text('Every update, and who asked for each feature'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WhatsNewScreen())),
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             minTileHeight: 56,

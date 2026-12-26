@@ -1,26 +1,40 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../friends/common.dart';
+import '../media/upload.dart';
+import 'voice_note.dart';
 
 class FeatureRequest {
   final int id;
   final int userId;
   final String title;
   final String? details;
-  final String status; // new | planned | doing | done | declined
+  final String? voiceUrl;
+  final String? transcript; // Whisper's text of the voice note, filled in a few minutes after sending
+  final String status; // new | approved | building | ready | planned | doing | done | declined
+  final String? buildMode; // release | wait | local, set when approved
   final String? adminNote;
+  final String? prUrl;
+  final String? releasedIn;
   final DateTime createdAt;
   const FeatureRequest({
     required this.id,
     required this.userId,
     required this.title,
     this.details,
+    this.voiceUrl,
+    this.transcript,
     required this.status,
+    this.buildMode,
     this.adminNote,
+    this.prUrl,
+    this.releasedIn,
     required this.createdAt,
   });
 
@@ -29,19 +43,47 @@ class FeatureRequest {
         userId: j['user_id'] as int,
         title: j['title'] as String,
         details: j['details'] as String?,
+        voiceUrl: j['voice_url'] as String?,
+        transcript: j['transcript'] as String?,
         status: (j['status'] ?? 'new') as String,
+        buildMode: j['build_mode'] as String?,
         adminNote: j['admin_note'] as String?,
+        prUrl: j['pr_url'] as String?,
+        releasedIn: j['released_in'] as String?,
         createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
       );
 }
 
 const requestStatuses = [
   ('new', 'New', Palette.tomato),
+  ('approved', 'Approved', Color(0xFFF2A541)),
+  ('building', 'Building', Color(0xFF1C9C9C)),
+  ('ready', 'Next update', Color(0xFF5B4FC4)),
   ('planned', 'Planned', Color(0xFFF2A541)),
   ('doing', 'Doing', Color(0xFF1C9C9C)),
   ('done', 'Done', Color(0xFF3E8E5E)),
   ('declined', 'Declined', Palette.busy),
 ];
+
+/// Statuses the admin sets by hand; approved -> building -> ready are driven by Claude's build.
+const manualStatuses = {'new', 'planned', 'doing', 'done', 'declined'};
+
+/// How Claude builds an approved request.
+const buildModes = [
+  ('release', 'Build and release it', 'Claude builds it, merges it and ships an update right away.'),
+  ('wait', 'Build it, I release later', 'Claude builds and merges it; it goes out with your next release.'),
+  ('local', 'Build on my laptop', 'Nothing starts now. Run /build-feature in Claude Code on your laptop.'),
+];
+
+/// A line under the request saying where it is.
+String? progressLine(FeatureRequest r) => switch (r.status) {
+      'approved' when r.buildMode == 'local' => 'Approved · waiting for /build-feature ${r.id} on the laptop',
+      'approved' => 'Approved · Claude starts building it in a moment',
+      'building' => 'Claude is building this right now',
+      'ready' => 'Built! It comes in the next update',
+      'done' when r.releasedIn != null => 'Shipped in ETP ${r.releasedIn} 🎉',
+      _ => null,
+    };
 
 /// Body for the admin's PATCH: a blank note clears it.
 Map<String, dynamic> requestPatch(String status, String note) =>
@@ -193,6 +235,23 @@ class _RequestCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 6, right: 8),
                   child: Text(r.details!, style: const TextStyle(fontSize: 15, height: 1.35)),
                 ),
+              if (r.voiceUrl != null)
+                Padding(padding: const EdgeInsets.only(top: 10, right: 8), child: VoicePlayer(url: r.voiceUrl)),
+              if (r.voiceUrl != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, right: 8),
+                  child: Text(
+                    r.transcript ?? 'Transcribing the voice note…',
+                    maxLines: 8,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Palette.inkSoft, fontStyle: r.transcript == null ? FontStyle.italic : null),
+                  ),
+                ),
+              if (progressLine(r) case final line?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, right: 8),
+                  child: Text(line, style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
               const SizedBox(height: 10),
               Row(children: [
                 Avatar(who, size: 26),
@@ -230,6 +289,8 @@ class _NewRequestSheet extends StatefulWidget {
 class _NewRequestSheetState extends State<_NewRequestSheet> {
   final _title = TextEditingController();
   final _details = TextEditingController();
+  String? _voicePath;
+  String? _progress;
   bool _busy = false;
   String? _error;
 
@@ -249,17 +310,32 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
     });
     try {
       final details = _details.text.trim();
-      await Api.instance.post('/feature-requests', {'title': title, if (details.isNotEmpty) 'details': details});
+      String? voiceUrl;
+      if (_voicePath != null) {
+        setState(() => _progress = 'Uploading voice note…');
+        final up = await uploadToCloudinary(XFile(_voicePath!), 'video');
+        voiceUrl = up['secure_url'] as String?;
+      }
+      await Api.instance.post('/feature-requests', {
+        'title': title,
+        if (details.isNotEmpty) 'details': details,
+        'voice_url': ?voiceUrl,
+      });
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _progress = null;
+        });
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Request a feature', style: HuddleTheme.display(24)),
@@ -276,15 +352,27 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
           const SizedBox(height: 8),
           TextField(
             controller: _details,
-            minLines: 3,
-            maxLines: 6,
-            maxLength: 2000,
+            minLines: 4,
+            maxLines: 10,
+            maxLength: 4000,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Details (optional)'),
+            decoration: const InputDecoration(
+              labelText: 'Describe it (optional)',
+              hintText: 'What should happen? When would you use it? Who should see it? Anything it must not do?',
+              hintMaxLines: 4,
+              alignLabelWithHint: true,
+            ),
           ),
+          const SizedBox(height: 4),
+          const Text('Easier to say it? Record a voice note too.', style: TextStyle(color: Palette.inkSoft)),
+          const SizedBox(height: 8),
+          VoiceRecorder(onChanged: (p) => _voicePath = p),
           const SizedBox(height: 12),
           FormError(_error),
-          FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Sending…' : 'Send request')),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: Text(_busy ? (_progress ?? 'Sending…') : 'Send request'),
+          ),
         ]),
       );
 }
@@ -298,6 +386,7 @@ class _AdminSheet extends StatefulWidget {
 
 class _AdminSheetState extends State<_AdminSheet> {
   late String _status = widget.r.status;
+  String _mode = 'wait';
   late final _note = TextEditingController(text: widget.r.adminNote);
   bool _busy = false;
   String? _error;
@@ -308,13 +397,16 @@ class _AdminSheetState extends State<_AdminSheet> {
     super.dispose();
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool approve = false}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await Api.instance.patch('/feature-requests/${widget.r.id}', requestPatch(_status, _note.text));
+      await Api.instance.patch('/feature-requests/${widget.r.id}', {
+        ...requestPatch(approve ? 'approved' : _status, _note.text),
+        if (approve) 'build_mode': _mode,
+      });
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -324,13 +416,71 @@ class _AdminSheetState extends State<_AdminSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) {
+    final r = widget.r;
+    final canApprove = manualStatuses.contains(r.status) && r.status != 'done';
+    return SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(widget.r.title, style: HuddleTheme.display(22)),
-          const SizedBox(height: 16),
+          Text(r.title, style: HuddleTheme.display(22)),
+          if (r.status == 'approved' && r.buildMode == 'local') ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: '/build-feature ${r.id}'));
+                toast(context, 'Copied. Paste it into Claude Code on your laptop.');
+              },
+              icon: const Icon(Icons.copy_rounded),
+              label: Text('Copy /build-feature ${r.id}'),
+            ),
+          ],
+          if (r.prUrl != null) ...[
+            const SizedBox(height: 8),
+            SelectableText('Merged: ${r.prUrl}', style: const TextStyle(color: Palette.inkSoft)),
+          ],
+          if (canApprove) ...[
+            const SizedBox(height: 16),
+            Text('Approve and let Claude build it', style: HuddleTheme.display(17, weight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            for (final (value, label, help) in buildModes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: _mode == value ? Palette.paperDeep : Palette.paper,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: Palette.ink, width: _mode == value ? 2 : 1),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() => _mode = value),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(children: [
+                        Icon(_mode == value ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(help, style: const TextStyle(color: Palette.inkSoft)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _save(approve: true),
+              icon: const Icon(Icons.auto_awesome_rounded),
+              label: Text(_busy ? 'Starting…' : 'Approve'),
+            ),
+            const SizedBox(height: 20),
+            const Text('Or just set a status', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600)),
+          ],
+          const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final (value, label, color) in requestStatuses)
+            for (final (value, label, color) in requestStatuses.where((s) => manualStatuses.contains(s.$1)))
               ChoiceChip(
                 label: Text(label),
                 selected: _status == value,
@@ -355,9 +505,10 @@ class _AdminSheetState extends State<_AdminSheet> {
           ),
           const SizedBox(height: 16),
           FormError(_error),
-          FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving…' : 'Save')),
+          OutlinedButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving…' : 'Save status and note')),
         ]),
       );
+  }
 }
 
 /// Admin entry row for the Crew screen, with the count of new requests.

@@ -54,8 +54,19 @@ Future<Media> uploadMedia({
   String? caption,
   void Function(double)? onProgress,
 }) async {
-  final sign = await Api.instance.post('/media/sign', {'resource_type': kind == 'video' ? 'video' : 'image'})
-      as Map<String, dynamic>;
+  final body = await uploadToCloudinary(file, kind == 'video' ? 'video' : 'image', onProgress: onProgress);
+  final json = await Api.instance.post(
+    '/media',
+    mediaPayload(day: day, eventId: eventId, kind: kind, cloud: body, caption: caption),
+  );
+  return Media.fromJson(json as Map<String, dynamic>);
+}
+
+/// Signed upload of [file] straight to Cloudinary; returns Cloudinary's JSON (secure_url etc.).
+/// [resourceType] is image or video (video also covers audio, e.g. voice notes).
+Future<Map<String, dynamic>> uploadToCloudinary(XFile file, String resourceType,
+    {void Function(double)? onProgress}) async {
+  final sign = await Api.instance.post('/media/sign', {'resource_type': resourceType}) as Map<String, dynamic>;
   final length = await file.length();
   var sent = 0;
   final stream = file.openRead().map((chunk) {
@@ -78,9 +89,5 @@ Future<Media> uploadMedia({
     final msg = body is Map && body['error'] is Map ? body['error']['message'] : null;
     throw ApiException(res.statusCode, msg is String ? msg : 'Upload failed (${res.statusCode})');
   }
-  final json = await Api.instance.post(
-    '/media',
-    mediaPayload(day: day, eventId: eventId, kind: kind, cloud: body, caption: caption),
-  );
-  return Media.fromJson(json as Map<String, dynamic>);
+  return body;
 }

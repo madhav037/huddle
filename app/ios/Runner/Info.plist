@@ -73,7 +73,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>ETP uses the camera so you can add photos and short videos to a day.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ETP records sound with your short videos.</string>
+	<string>ETP records sound with your short videos and voice notes for feature requests.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>ETP lets you pick photos and videos to add to a day.</string>
 </dict>
