@@ -36,11 +36,11 @@ class _UpdateCheckTileState extends State<UpdateCheckTile> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       minTileHeight: 56,
-      leading: const Icon(Icons.system_update_rounded, color: Palette.ink),
+      leading: Icon(Icons.system_update_rounded, color: Palette.ink),
       title: const Text('Check for updates', style: TextStyle(fontSize: 16)),
       subtitle: _version == null ? null : Text('You have $_version'),
       trailing: _checking
-          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink))
+          ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink))
           : null,
       onTap: _checking ? null : _check,
     );

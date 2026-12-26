@@ -202,7 +202,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         child: Text(_title(), style: HuddleTheme.display(30)),
                       ),
                     ),
-                    const Icon(Icons.expand_more_rounded, color: Palette.inkSoft),
+                    Icon(Icons.expand_more_rounded, color: Palette.inkSoft),
                   ]),
                 ),
               ),

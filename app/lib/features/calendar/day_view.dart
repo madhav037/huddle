@@ -164,7 +164,7 @@ class _DayPersonPageState extends State<DayPersonPage> {
             // Column heads scroll sideways with the columns.
             Container(
               height: 58,
-              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Palette.ink, width: 1.5))),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Palette.ink, width: 1.5))),
               child: Row(children: [
                 const SizedBox(width: _gutter),
                 for (final m in people)
@@ -195,7 +195,7 @@ class _DayPersonPageState extends State<DayPersonPage> {
                         left: 0,
                         width: _gutter - 8,
                         child: Text(h == 0 ? '' : h.toString().padLeft(2, '0'),
-                            textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, color: Palette.inkSoft)),
+                            textAlign: TextAlign.right, style: TextStyle(fontSize: 11, color: Palette.inkSoft)),
                       ),
                     ],
                     for (var i = 0; i < people.length; i++)
@@ -228,7 +228,7 @@ class _DayPersonPageState extends State<DayPersonPage> {
     final slots = layoutColumn(mine, widget.day, _hourH);
     const pad = 3.0;
     return DecoratedBox(
-      decoration: const BoxDecoration(border: Border(left: BorderSide(color: Palette.line))),
+      decoration: BoxDecoration(border: Border(left: BorderSide(color: Palette.line))),
       child: Stack(children: [
         Positioned.fill(
           child: GestureDetector(
@@ -272,7 +272,7 @@ void showWhosFree(BuildContext context, DateTime day, List<User> members, List<E
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text('${DateFormat('EEE d MMM').format(day)}, ${label(range.start)}–${label(range.end)}',
-                  style: const TextStyle(color: Palette.inkSoft, fontSize: 15)),
+                  style: TextStyle(color: Palette.inkSoft, fontSize: 15)),
             ),
             RangeSlider(
               values: range,

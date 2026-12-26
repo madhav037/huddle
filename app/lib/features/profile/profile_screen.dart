@@ -91,7 +91,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(width: 16),
             Expanded(
-              child: Text('@${_me?.username ?? ''}', style: const TextStyle(color: Palette.inkSoft, fontSize: 16)),
+              child: Text('@${_me?.username ?? ''}', style: TextStyle(color: Palette.inkSoft, fontSize: 16)),
             ),
           ]),
           const SizedBox(height: 24),
@@ -130,11 +130,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Divider(),
           const SyncSettingsTile(),
           const ReminderSettingTile(),
+          const ThemeModeTile(),
           const UpdateCheckTile(),
           ListTile(
             contentPadding: EdgeInsets.zero,
             minTileHeight: 56,
-            leading: const Icon(Icons.history_rounded, color: Palette.ink),
+            leading: Icon(Icons.history_rounded, color: Palette.ink),
             title: const Text("What's new", style: TextStyle(fontSize: 16)),
             subtitle: const Text('Every update, and who asked for each feature'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WhatsNewScreen())),
@@ -142,7 +143,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             minTileHeight: 56,
-            leading: const Icon(Icons.lightbulb_outline_rounded, color: Palette.ink),
+            leading: Icon(Icons.lightbulb_outline_rounded, color: Palette.ink),
             title: const Text('Request a feature', style: TextStyle(fontSize: 16)),
             subtitle: const Text('Tell us what would make ETP better'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FeatureRequestsScreen())),
@@ -150,7 +151,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             minTileHeight: 56,
-            leading: const Icon(Icons.lock_outline_rounded, color: Palette.ink),
+            leading: Icon(Icons.lock_outline_rounded, color: Palette.ink),
             title: const Text('Change password', style: TextStyle(fontSize: 16)),
             onTap: () => showModalBottomSheet(
               context: context,
@@ -228,4 +229,35 @@ class _PasswordSheetState extends State<_PasswordSheet> {
           FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Changing…' : 'Change password')),
         ]),
       );
+}
+
+/// Light / Dark / System picker; stored on this device only.
+class ThemeModeTile extends StatelessWidget {
+  const ThemeModeTile({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ThemeSetting.instance,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.dark_mode_outlined, color: Palette.ink),
+            const SizedBox(width: 16),
+            const Text('Appearance', style: TextStyle(fontSize: 16)),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            for (final (m, label) in [(ThemeMode.system, 'System'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')])
+              ChoiceChip(
+                label: Text(label),
+                selected: ThemeSetting.instance.mode == m,
+                onSelected: (_) => ThemeSetting.instance.set(m),
+              ),
+          ]),
+        ]),
+      ),
+    );
+  }
 }

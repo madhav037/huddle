@@ -17,7 +17,7 @@ class NotifyScreen extends StatelessWidget {
     child: Scaffold(
       appBar: AppBar(
         title: const Text('Notifications'),
-        bottom: const TabBar(
+        bottom: TabBar(
           labelColor: Palette.ink,
           indicatorColor: Palette.ink,
           tabs: [
@@ -210,7 +210,7 @@ class _SendTabState extends State<_SendTab> {
           _label('Show as'),
           _StylePicker(_style, (v) => setState(() => _style = v)),
           const SizedBox(height: 6),
-          const Text(_styleNote, style: TextStyle(color: Palette.inkSoft, fontSize: 13)),
+          Text(_styleNote, style: TextStyle(color: Palette.inkSoft, fontSize: 13)),
           _label('When'),
           Wrap(
             spacing: 8,
@@ -315,7 +315,7 @@ class _RulesTabState extends State<_RulesTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
       children: [
-        const Text(
+        Text(
           'Rules check by themselves through the day (10 am to 9 pm) and message each person at most once '
           'per period. They run while the server is awake, so one can go out a bit late.',
           style: TextStyle(color: Palette.inkSoft, fontSize: 13),
@@ -471,7 +471,7 @@ class _RuleSheetState extends State<_RuleSheet> {
                 _kind == 'no_events'
                     ? 'Counts their own events and plans they’re going to. Events imported from the phone calendar don’t count.'
                     : 'A post is a photo, video, comment or new event.',
-                style: const TextStyle(color: Palette.inkSoft, fontSize: 13),
+                style: TextStyle(color: Palette.inkSoft, fontSize: 13),
               ),
               const SizedBox(height: 14),
               TextField(

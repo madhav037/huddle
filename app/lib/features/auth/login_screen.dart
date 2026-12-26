@@ -74,7 +74,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 8),
                   Text('ETP', style: HuddleTheme.display(76)),
                   const SizedBox(height: 10),
-                  const Text('Exam time pass. The crew’s calendar.', style: TextStyle(fontSize: 18, color: Palette.inkSoft)),
+                  Text('Exam time pass. The crew’s calendar.', style: TextStyle(fontSize: 18, color: Palette.inkSoft)),
                   const SizedBox(height: 40),
                   TextField(
                     controller: _username,
@@ -100,17 +100,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   FilledButton(
                     onPressed: _busy ? null : _login,
                     child: _busy
-                        ? const SizedBox.square(
+                        ? SizedBox.square(
                             dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Palette.paper))
                         : const Text('Log in'),
                   ),
                   if (_slow) ...[
                     const SizedBox(height: 14),
-                    const Text('Waking the server… it naps when nobody’s around. Up to a minute.',
+                    Text('Waking the server… it naps when nobody’s around. Up to a minute.',
                         textAlign: TextAlign.center, style: TextStyle(color: Palette.inkSoft)),
                   ],
                   const SizedBox(height: 28),
-                  const Text('Ask your admin for an account.',
+                  Text('Ask your admin for an account.',
                       textAlign: TextAlign.center, style: TextStyle(color: Palette.inkSoft)),
                 ]),
               ),

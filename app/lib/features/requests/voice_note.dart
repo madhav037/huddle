@@ -180,11 +180,11 @@ class _VoicePlayerState extends State<VoicePlayer> {
           tooltip: playing ? 'Pause voice note' : 'Play voice note',
           onPressed: _loading ? null : _toggle,
           icon: _loading
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink))
+              ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink))
               : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Palette.ink),
         ),
         Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
-        const Icon(Icons.graphic_eq_rounded, color: Palette.inkSoft, size: 20),
+        Icon(Icons.graphic_eq_rounded, color: Palette.inkSoft, size: 20),
       ]),
     );
   }

@@ -150,14 +150,14 @@ class _GroupEditorState extends State<_GroupEditor> {
                     _secret
                         ? 'Pending invites will be dropped. Members stay.'
                         : 'Everyone in it gets an invite and joins once they accept.',
-                    style: const TextStyle(color: Palette.inkSoft),
+                    style: TextStyle(color: Palette.inkSoft),
                   ),
                 const SizedBox(height: 12),
                 Text(
                   _secret
                       ? 'People are added straight away.'
                       : 'People get an invite. They join, and see what you share here, once they accept.',
-                  style: const TextStyle(color: Palette.inkSoft),
+                  style: TextStyle(color: Palette.inkSoft),
                 ),
                 for (final p in chosen)
                   ListTile(
@@ -185,7 +185,7 @@ class _GroupEditorState extends State<_GroupEditor> {
                   Padding(
                     padding: const EdgeInsets.all(12),
                     child: Text(everyone.isEmpty ? 'Nobody else in the crew yet.' : 'No one matches that.',
-                        style: const TextStyle(color: Palette.inkSoft)),
+                        style: TextStyle(color: Palette.inkSoft)),
                   ),
                 for (final p in results)
                   ListTile(

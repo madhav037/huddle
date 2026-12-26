@@ -136,11 +136,11 @@ class _LoadingStripState extends State<LoadingStrip> {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink)),
+          SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink)),
           const SizedBox(width: 10),
           Flexible(
             child: Text(_slow ? 'Waking the server… up to a minute.' : 'Loading…',
-                style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600)),
+                style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600)),
           ),
         ]),
       );
@@ -163,7 +163,7 @@ class ErrorStrip extends StatelessWidget {
           Expanded(child: Text('Couldn’t load: $error', maxLines: 2, overflow: TextOverflow.ellipsis)),
           TextButton(
             onPressed: onRetry,
-            child: const Text('Try again', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
+            child: Text('Try again', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
           ),
         ]),
       );

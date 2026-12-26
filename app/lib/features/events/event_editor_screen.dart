@@ -292,7 +292,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
             child: FilledButton(
               onPressed: _saving || (widget.existing != null && !_seriesLoaded) ? null : _save,
               child: _saving
-                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.paper))
+                  ? SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.paper))
                   : const Text('Save'),
             ),
           ),
@@ -359,7 +359,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
         if (_kind != 'event') ...[
           _heading("Who's in?"),
           if (others.isEmpty)
-            const Text('No one else in the crew yet.', style: TextStyle(color: Palette.inkSoft))
+            Text('No one else in the crew yet.', style: TextStyle(color: Palette.inkSoft))
           else
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final m in others)
@@ -422,7 +422,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _heading('Repeats'),
       if (widget.existing != null && _freq != 'none')
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(bottom: 10),
           child: Text('Changes apply to every repeat.', style: TextStyle(color: Palette.inkSoft)),
         ),
@@ -433,7 +433,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
       if (_freq != 'none') ...[
         const SizedBox(height: 14),
         Row(children: [
-          const SizedBox(width: 56, child: Text('Every', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
+          SizedBox(width: 56, child: Text('Every', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
           IconButton.outlined(
             tooltip: 'Fewer',
             onPressed: _interval > 1 ? () => setState(() => _interval--) : null,
@@ -453,7 +453,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          const SizedBox(width: 56, child: Text('Until', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
+          SizedBox(width: 56, child: Text('Until', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
           Expanded(
             child: OutlinedButton(
               onPressed: () async {
@@ -485,7 +485,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
       );
 
   Widget _whenRow(String label, DateTime day, TimeOfDay time, bool start) => Row(children: [
-        SizedBox(width: 56, child: Text(label, style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
+        SizedBox(width: 56, child: Text(label, style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600))),
         Expanded(
           child: OutlinedButton(
             onPressed: () => _pickDay(start),
@@ -506,7 +506,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
     if (_lists == null) return const Center(child: Loading());
     final groups = pickableGroups(_lists!);
     if (groups.isEmpty) {
-      return const Text('You’re not in any groups yet. Make one in Crew, then come back.',
+      return Text('You’re not in any groups yet. Make one in Crew, then come back.',
           style: TextStyle(color: Palette.inkSoft));
     }
     return Wrap(spacing: 8, runSpacing: 8, children: [

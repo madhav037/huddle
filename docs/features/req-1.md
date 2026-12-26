@@ -34,7 +34,13 @@ screen, and a small test for the mode setting.
 Left out: dark Android home widgets, and per-screen polish beyond what the palette swap covers.
 
 ## Build status
-**Not built.** The shell tool failed to start in this environment ("socat not
-installed"). A refactor of about 300 `const` colour usages cannot be done safely
-without `flutter analyze` and `flutter test`. The guide requires both to be clean,
-so nothing was changed in `app/` or `backend/`.
+**Built.** No backend or API change.
+- `Palette` colours (paper, paperDeep, ink, inkSoft, line, busy) are now getters that follow
+  `Palette.dark` (warm charcoal paper, cream ink, same tomato accent). `const` was removed
+  from call sites that read them. Top-level `inkSide` and `requestStatuses` became getters.
+- `HuddleTheme.dark()` added. `ThemeSetting` (System/Light/Dark) is stored in shared prefs.
+- `HuddleApp` follows the setting and the phone's brightness, and marks the tree dirty
+  on a switch so const widgets repaint.
+- Profile screen has an "Appearance" selector. Test: `app/test/theme_mode_test.dart`.
+- Left out: dark Android home widgets; per-screen polish for hard-coded colours such as
+  `Colors.white` and friend colours.

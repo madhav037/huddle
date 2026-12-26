@@ -39,7 +39,7 @@ class _ReminderSettingTileState extends State<ReminderSettingTile> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Remind me before', style: HuddleTheme.display(24)),
             const SizedBox(height: 4),
-            const Text('For your own events and plans you said yes to.', style: TextStyle(color: Palette.inkSoft)),
+            Text('For your own events and plans you said yes to.', style: TextStyle(color: Palette.inkSoft)),
             const SizedBox(height: 8),
             RadioGroup<int>(
               groupValue: _lead,
@@ -67,10 +67,10 @@ class _ReminderSettingTileState extends State<ReminderSettingTile> {
   Widget build(BuildContext context) => ListTile(
         contentPadding: EdgeInsets.zero,
         minTileHeight: 56,
-        leading: const Icon(Icons.notifications_none_rounded, color: Palette.ink),
+        leading: Icon(Icons.notifications_none_rounded, color: Palette.ink),
         title: const Text('Remind me before', style: TextStyle(fontSize: 16)),
         trailing: Text(_lead == null ? '' : reminderLabel(_lead!),
-            style: const TextStyle(color: Palette.inkSoft, fontSize: 15)),
+            style: TextStyle(color: Palette.inkSoft, fontSize: 15)),
         onTap: _lead == null ? null : _pick,
       );
 }

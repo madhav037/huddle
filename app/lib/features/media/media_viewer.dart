@@ -104,9 +104,9 @@ class _MediaViewerState extends State<MediaViewer> {
                           semanticLabel: _items[i].caption ?? 'Photo',
                           loadingBuilder: (_, child, p) => p == null
                               ? child
-                              : const Center(child: CircularProgressIndicator(color: Palette.paper)),
+                              : Center(child: CircularProgressIndicator(color: Palette.paper)),
                           errorBuilder: (_, _, _) =>
-                              const Icon(Icons.broken_image_outlined, color: Palette.paper, size: 48),
+                              Icon(Icons.broken_image_outlined, color: Palette.paper, size: 48),
                         ),
                       ),
                     ),
@@ -122,7 +122,7 @@ class _MediaViewerState extends State<MediaViewer> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (m.caption != null && m.caption!.isNotEmpty)
-                      Text(m.caption!, style: const TextStyle(color: Palette.paper, fontSize: 16)),
+                      Text(m.caption!, style: TextStyle(color: Palette.paper, fontSize: 16)),
                     Text(
                       '${Session.instance.nameOf(m.userId)} · ${DateFormat('EEE d MMM y').format(DateTime.parse(m.day))}',
                       style: TextStyle(color: Palette.paper.withValues(alpha: 0.75), fontSize: 13),
@@ -195,12 +195,12 @@ class _VideoPageState extends State<_VideoPage> {
   Widget build(BuildContext context) {
     final c = _c;
     if (_failed) {
-      return const Center(child: Text("Couldn't play this video", style: TextStyle(color: Palette.paper)));
+      return Center(child: Text("Couldn't play this video", style: TextStyle(color: Palette.paper)));
     }
     if (c == null || !c.value.isInitialized) {
       return Stack(fit: StackFit.expand, children: [
         if (widget.media.thumbUrl != null) Image.network(widget.media.thumbUrl!, fit: BoxFit.contain),
-        const Center(child: CircularProgressIndicator(color: Palette.paper)),
+        Center(child: CircularProgressIndicator(color: Palette.paper)),
       ]);
     }
     return Semantics(
@@ -213,7 +213,7 @@ class _VideoPageState extends State<_VideoPage> {
         },
         child: Stack(alignment: Alignment.center, children: [
           AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-          if (!c.value.isPlaying) const Icon(Icons.play_circle_fill_rounded, size: 72, color: Palette.paper),
+          if (!c.value.isPlaying) Icon(Icons.play_circle_fill_rounded, size: 72, color: Palette.paper),
           Positioned(
             left: 0,
             right: 0,

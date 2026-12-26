@@ -94,7 +94,7 @@ class _TimeGridPageState extends State<TimeGridPage> {
                     height: 52,
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Text(DateFormat('EEE').format(d),
-                          style: const TextStyle(color: Palette.inkSoft, fontSize: 12, fontWeight: FontWeight.w600)),
+                          style: TextStyle(color: Palette.inkSoft, fontSize: 12, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
                       Container(
                         width: 28,
@@ -133,12 +133,12 @@ class _TimeGridPageState extends State<TimeGridPage> {
                       onTap: () => widget.onOpenDay(_days[c]),
                       child: Text('+${bars.hidden[c]} more',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Palette.inkSoft)),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Palette.inkSoft)),
                     ),
                   ),
             ]),
           ),
-        const Divider(height: 1.5, thickness: 1.5, color: Palette.ink),
+        Divider(height: 1.5, thickness: 1.5, color: Palette.ink),
         ?widget.status,
         Expanded(
           child: RefreshIndicator(
@@ -157,7 +157,7 @@ class _TimeGridPageState extends State<TimeGridPage> {
                       left: 0,
                       width: _gutter - 8,
                       child: Text(h == 0 ? '' : h.toString().padLeft(2, '0'),
-                          textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, color: Palette.inkSoft)),
+                          textAlign: TextAlign.right, style: TextStyle(fontSize: 11, color: Palette.inkSoft)),
                     ),
                   ],
                   for (var c = 0; c < widget.days; c++)
@@ -190,7 +190,7 @@ class _TimeGridPageState extends State<TimeGridPage> {
     const pad = 2.0;
     final w = colW - 2 * pad;
     return DecoratedBox(
-      decoration: const BoxDecoration(border: Border(left: BorderSide(color: Palette.line))),
+      decoration: BoxDecoration(border: Border(left: BorderSide(color: Palette.line))),
       child: Stack(children: [
         // Empty space: tap to create at that half hour.
         Positioned.fill(

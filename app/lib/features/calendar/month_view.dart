@@ -63,7 +63,7 @@ class MonthPage extends StatelessWidget {
                 Expanded(
                   child: Center(
                     child: Text(d,
-                        style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600, fontSize: 12)),
+                        style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600, fontSize: 12)),
                   ),
                 ),
             ]),
@@ -85,7 +85,7 @@ class MonthPage extends StatelessWidget {
   }
 
   Widget _legend() {
-    const style = TextStyle(color: Palette.inkSoft, fontSize: 12, fontWeight: FontWeight.w600);
+    final style = TextStyle(color: Palette.inkSoft, fontSize: 12, fontWeight: FontWeight.w600);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
@@ -135,7 +135,7 @@ class MonthPage extends StatelessWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
               side: isSelected
-                  ? const BorderSide(color: Palette.ink, width: 2)
+                  ? BorderSide(color: Palette.ink, width: 2)
                   : isToday
                       ? const BorderSide(color: Palette.tomato, width: 2)
                       : BorderSide.none,
@@ -215,7 +215,7 @@ class MonthPage extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         if (items.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: 18, vertical: 8),
             child: Text('Nothing on yet.', style: TextStyle(color: Palette.inkSoft)),
           )

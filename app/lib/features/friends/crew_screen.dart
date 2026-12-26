@@ -105,7 +105,7 @@ class _CrewScreenState extends State<CrewScreen> {
                     label: const Text('New group'),
                   ),
                 ]),
-                const Text(
+                Text(
                   "Groups decide who sees an event's details and photos.",
                   style: TextStyle(color: Palette.inkSoft),
                 ),
@@ -114,14 +114,14 @@ class _CrewScreenState extends State<CrewScreen> {
                   future: _lists,
                   builder: (context, snap) {
                     if (snap.connectionState != ConnectionState.done) {
-                      return const Padding(
+                      return Padding(
                         padding: EdgeInsets.all(16),
                         child: Center(child: CircularProgressIndicator(color: Palette.ink)),
                       );
                     }
                     if (snap.hasError) {
                       return Row(children: [
-                        const Expanded(child: Text("Groups didn't load.", style: TextStyle(color: Palette.inkSoft))),
+                        Expanded(child: Text("Groups didn't load.", style: TextStyle(color: Palette.inkSoft))),
                         TextButton(onPressed: _reloadLists, child: const Text('Try again')),
                       ]);
                     }
@@ -207,7 +207,7 @@ class _MemberRow extends StatelessWidget {
             if (status != null)
               Text(status, style: const TextStyle(fontSize: 15))
             else
-              const Text('No status', style: TextStyle(color: Palette.inkSoft)),
+              Text('No status', style: TextStyle(color: Palette.inkSoft)),
             if (note != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -276,7 +276,7 @@ class _StatusCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text('Until ${DateFormat('EEE d MMM, HH:mm').format(me!.statusUntil!)}',
-                style: const TextStyle(color: Palette.inkSoft)),
+                style: TextStyle(color: Palette.inkSoft)),
           ),
         const SizedBox(height: 14),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -404,7 +404,7 @@ class _GroupTile extends StatelessWidget {
                   ),
                   if (l.secret) ...[const SizedBox(width: 8), const SecretTag()],
                 ]),
-                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.inkSoft)),
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.inkSoft)),
                 if (people != null && people!.isNotEmpty) ...[const SizedBox(height: 6), AvatarRow(people!)],
               ]),
             ),

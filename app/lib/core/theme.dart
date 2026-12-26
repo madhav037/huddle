@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Huddle look: warm paper, ink-black type, each friend's colour as accent.
 /// Chunky display type for dates/headings; solid colour slabs for events;
 /// hidden ("busy") slots are hatched grey. No gradients, no glass.
 class Palette {
-  static const paper = Color(0xFFF6F1E7);
-  static const paperDeep = Color(0xFFEDE5D6);
-  static const ink = Color(0xFF161412);
-  static const inkSoft = Color(0xFF5B554D);
-  static const line = Color(0xFFD9CFBE);
-  static const busy = Color(0xFFB9B1A4);
+  /// Set by the app when the dark theme is active (see ThemeSetting).
+  static bool dark = false;
+  static Color _p(int light, int dk) => Color(dark ? dk : light);
+
+  static Color get paper => _p(0xFFF6F1E7, 0xFF1C1A17);
+  static Color get paperDeep => _p(0xFFEDE5D6, 0xFF26231F);
+  static Color get ink => _p(0xFF161412, 0xFFF1EBDD);
+  static Color get inkSoft => _p(0xFF5B554D, 0xFFB3AB9D);
+  static Color get line => _p(0xFFD9CFBE, 0xFF3D382F);
+  static Color get busy => _p(0xFFB9B1A4, 0xFF5C564C);
   static const tomato = Color(0xFFE8553D); // app accent / primary actions
   static const danger = Color(0xFFC0392B);
 
@@ -23,19 +28,35 @@ class Palette {
 }
 
 class HuddleTheme {
-  static TextStyle display(double size, {Color color = Palette.ink, FontWeight weight = FontWeight.w800}) =>
-      GoogleFonts.bricolageGrotesque(fontSize: size, fontWeight: weight, color: color, height: 1.0, letterSpacing: -0.5);
+  static TextStyle display(double size, {Color? color, FontWeight weight = FontWeight.w800}) =>
+      GoogleFonts.bricolageGrotesque(fontSize: size, fontWeight: weight, color: color ?? Palette.ink, height: 1.0, letterSpacing: -0.5);
 
-  static ThemeData light() {
-    final base = ThemeData(useMaterial3: true, brightness: Brightness.light);
+  static ThemeData light() => _build(Brightness.light);
+  static ThemeData dark() => _build(Brightness.dark);
+
+  static ThemeData _build(Brightness b) {
+    final isDark = b == Brightness.dark;
+    final prev = Palette.dark;
+    Palette.dark = isDark; // theme colours read the palette
+    try {
+      return _themeFor(b, isDark);
+    } finally {
+      Palette.dark = prev;
+    }
+  }
+
+  static ThemeData _themeFor(Brightness b, bool isDark) {
+    final base = ThemeData(useMaterial3: true, brightness: b);
     final body = GoogleFonts.figtreeTextTheme(base.textTheme).apply(bodyColor: Palette.ink, displayColor: Palette.ink);
     return base.copyWith(
       scaffoldBackgroundColor: Palette.paper,
-      colorScheme: const ColorScheme.light(
+      colorScheme: ColorScheme(
+        brightness: b,
         primary: Palette.ink,
         onPrimary: Palette.paper,
         secondary: Palette.tomato,
         onSecondary: Colors.white,
+        onError: Colors.white,
         surface: Palette.paper,
         onSurface: Palette.ink,
         error: Palette.danger,
@@ -55,13 +76,13 @@ class HuddleTheme {
         centerTitle: false,
         titleTextStyle: display(24),
       ),
-      dividerTheme: const DividerThemeData(color: Palette.line, thickness: 1, space: 1),
+      dividerTheme: DividerThemeData(color: Palette.line, thickness: 1, space: 1),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.6),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Palette.line)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Palette.line)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Palette.ink, width: 2)),
+        fillColor: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.6),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Palette.line)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Palette.line)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Palette.ink, width: 2)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -76,13 +97,13 @@ class HuddleTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: Palette.ink,
           minimumSize: const Size(48, 48),
-          side: const BorderSide(color: Palette.ink, width: 1.5),
+          side: BorderSide(color: Palette.ink, width: 1.5),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: Palette.paper,
-        side: const BorderSide(color: Palette.line),
+        side: BorderSide(color: Palette.line),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -93,11 +114,41 @@ class HuddleTheme {
         ),
         labelTextStyle: WidgetStatePropertyAll(GoogleFonts.figtree(fontWeight: FontWeight.w700, fontSize: 12)),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: Palette.paper,
         showDragHandle: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       ),
     );
+  }
+}
+
+/// The user's Light / Dark / System choice, kept on this device only.
+class ThemeSetting extends ChangeNotifier {
+  ThemeSetting._();
+  static final instance = ThemeSetting._();
+  static const _key = 'theme_mode';
+
+  ThemeMode mode = ThemeMode.system;
+
+  static ThemeMode parse(String? v) => ThemeMode.values.firstWhere((m) => m.name == v, orElse: () => ThemeMode.system);
+
+  /// Whether dark colours apply for [mode] given the phone's [platform] brightness.
+  static bool isDarkFor(ThemeMode mode, Brightness platform) =>
+      mode == ThemeMode.dark || (mode == ThemeMode.system && platform == Brightness.dark);
+
+  Future<void> load() async {
+    try {
+      mode = parse((await SharedPreferences.getInstance()).getString(_key));
+    } catch (_) {}
+  }
+
+  Future<void> set(ThemeMode m) async {
+    if (m == mode) return;
+    mode = m;
+    notifyListeners();
+    try {
+      await (await SharedPreferences.getInstance()).setString(_key, m.name);
+    } catch (_) {}
   }
 }

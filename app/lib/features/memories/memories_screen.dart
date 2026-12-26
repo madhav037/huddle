@@ -113,12 +113,12 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
                         child: _error != null
                             ? Row(children: [
-                                const Expanded(
+                                Expanded(
                                     child: Text("Couldn't load more.", style: TextStyle(color: Palette.inkSoft))),
                                 TextButton(onPressed: _fetch, child: const Text('Try again')),
                               ])
                             : _loading
-                                ? const Center(child: CircularProgressIndicator(color: Palette.ink))
+                                ? Center(child: CircularProgressIndicator(color: Palette.ink))
                                 : const SizedBox.shrink(),
                       ),
                     ),
@@ -138,7 +138,7 @@ class _Empty extends StatelessWidget {
         child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Nothing here yet', style: HuddleTheme.display(40)),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             "Add photos to a day on the calendar and they'll show up here.",
             style: TextStyle(fontSize: 17, color: Palette.inkSoft, height: 1.35),
           ),
@@ -243,7 +243,7 @@ class _DayEntry extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(DateFormat(d.year == now.year ? 'MMMM' : 'MMMM y').format(d), style: HuddleTheme.display(20)),
                 Text('${DateFormat('EEEE').format(d)} · ${agoLabel(memory.day, now)}',
-                    style: const TextStyle(color: Palette.inkSoft)),
+                    style: TextStyle(color: Palette.inkSoft)),
               ]),
             ),
           ),

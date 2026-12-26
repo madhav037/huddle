@@ -48,7 +48,7 @@ class WeekLanesPage extends StatelessWidget {
       final colW = (box.maxWidth - _nameW) / 7;
       return Column(children: [
         _header(colW),
-        const Divider(height: 1.5, thickness: 1.5, color: Palette.ink),
+        Divider(height: 1.5, thickness: 1.5, color: Palette.ink),
         ?status,
         Expanded(
           child: RefreshIndicator(
@@ -93,7 +93,7 @@ class WeekLanesPage extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(children: [
                     Text(DateFormat('EEE').format(d),
-                        style: const TextStyle(color: Palette.inkSoft, fontSize: 12, fontWeight: FontWeight.w600)),
+                        style: TextStyle(color: Palette.inkSoft, fontSize: 12, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 2),
                     Container(
                       width: 28,
@@ -131,14 +131,14 @@ class WeekLanesPage extends StatelessWidget {
     final today = dateOnly(DateTime.now());
     return Container(
       height: height < 48 ? 48 : height,
-      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Palette.line))),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Palette.line))),
       child: Stack(children: [
         // Day cells: tap an empty one to add something that day.
         Row(children: [
           SizedBox(
             width: _nameW,
             child: person == null
-                ? const Padding(
+                ? Padding(
                     padding: EdgeInsets.only(left: 12),
                     child: Icon(Icons.celebration_outlined, size: 20, color: Palette.inkSoft, semanticLabel: 'Holidays and birthdays'),
                   )
@@ -166,7 +166,7 @@ class WeekLanesPage extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       color: d == today ? Palette.paperDeep.withValues(alpha: 0.6) : null,
-                      border: const Border(left: BorderSide(color: Palette.line)),
+                      border: Border(left: BorderSide(color: Palette.line)),
                     ),
                   ),
                 ),
@@ -200,7 +200,7 @@ class WeekLanesPage extends StatelessWidget {
               child: IgnorePointer(
                 child: Text('+${layout.hidden[c]}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Palette.inkSoft)),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Palette.inkSoft)),
               ),
             ),
       ]),

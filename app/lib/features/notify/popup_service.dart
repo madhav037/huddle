@@ -49,7 +49,7 @@ class PopupCard extends StatelessWidget {
     backgroundColor: Palette.paper,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(22),
-      side: const BorderSide(color: Palette.ink, width: 1.5),
+      side: BorderSide(color: Palette.ink, width: 1.5),
     ),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),

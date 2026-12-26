@@ -15,7 +15,7 @@ Color onColor(Color bg) {
   return vsWhite >= vsInk ? Colors.white : Palette.ink;
 }
 
-const inkSide = BorderSide(color: Palette.ink, width: 1.5);
+BorderSide get inkSide => BorderSide(color: Palette.ink, width: 1.5);
 
 /// Initial on the person's colour, ringed in ink.
 class Avatar extends StatelessWidget {
@@ -83,12 +83,12 @@ class _WaitingState extends State<Waiting> {
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Palette.ink)),
+            SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Palette.ink)),
             if (_slow) ...[
               const SizedBox(height: 20),
               Text('Waking the server…', style: HuddleTheme.display(20)),
               const SizedBox(height: 6),
-              const Text('It naps when nobody is around. Give it up to a minute.',
+              Text('It naps when nobody is around. Give it up to a minute.',
                   textAlign: TextAlign.center, style: TextStyle(color: Palette.inkSoft)),
             ],
           ]),
@@ -107,7 +107,7 @@ class ErrorRetry extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text("That didn't load", style: HuddleTheme.display(22)),
             const SizedBox(height: 8),
-            Text('$error', textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkSoft)),
+            Text('$error', textAlign: TextAlign.center, style: TextStyle(color: Palette.inkSoft)),
             const SizedBox(height: 16),
             OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
           ]),
@@ -143,7 +143,7 @@ class EmptyNote extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title, style: HuddleTheme.display(20)),
           const SizedBox(height: 6),
-          Text(body, style: const TextStyle(color: Palette.inkSoft, fontSize: 15)),
+          Text(body, style: TextStyle(color: Palette.inkSoft, fontSize: 15)),
         ]),
       );
 }

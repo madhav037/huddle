@@ -155,15 +155,15 @@ class AddButton extends StatelessWidget {
         height: 64,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          boxShadow: const [BoxShadow(color: Palette.ink, offset: Offset(3, 3))],
+          boxShadow: [BoxShadow(color: Palette.ink, offset: Offset(3, 3))],
         ),
         child: Material(
           color: const Color(0xFFF2A541),
-          shape: const CircleBorder(side: BorderSide(color: Palette.ink, width: 1.5)),
+          shape: CircleBorder(side: BorderSide(color: Palette.ink, width: 1.5)),
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onPressed,
-            child: const Icon(Icons.add_rounded, size: 32, color: Palette.ink),
+            child: Icon(Icons.add_rounded, size: 32, color: Palette.ink),
           ),
         ),
       ),
@@ -183,7 +183,7 @@ Future<void> showAddSheet(BuildContext context) {
     context: context,
     backgroundColor: Palette.paper,
     showDragHandle: true,
-    shape: const RoundedRectangleBorder(
+    shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       side: BorderSide(color: Palette.ink, width: 1.5),
     ),
@@ -229,12 +229,12 @@ class _AddTile extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        boxShadow: const [BoxShadow(color: Palette.ink, offset: Offset(4, 4))],
+        boxShadow: [BoxShadow(color: Palette.ink, offset: Offset(4, 4))],
       ),
       child: Material(
         color: bg,
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Palette.ink, width: 1.5)),
+            borderRadius: BorderRadius.circular(18), side: BorderSide(color: Palette.ink, width: 1.5)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,

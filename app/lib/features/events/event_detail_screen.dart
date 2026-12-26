@@ -230,15 +230,15 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       if (showPoll) ...[
         _heading('Which day works?'),
         if (e.pollOptions.isEmpty)
-          const Text('No dates suggested yet.', style: TextStyle(color: Palette.inkSoft)),
+          Text('No dates suggested yet.', style: TextStyle(color: Palette.inkSoft)),
         for (final o in e.pollOptions) _pollTile(e, o, isOwner),
         if (canPoll)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: _busy ? null : () => _addPollOption(e),
-              icon: const Icon(Icons.add_rounded, color: Palette.ink),
-              label: const Text('Suggest a date', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
+              icon: Icon(Icons.add_rounded, color: Palette.ink),
+              label: Text('Suggest a date', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
             ),
           ),
       ],
@@ -283,7 +283,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
             child: Text(userId == _me ? 'You' : Session.instance.nameOf(userId),
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
           ),
-          Text(state, style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600)),
+          Text(state, style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600)),
         ]),
       );
 
@@ -294,7 +294,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       child: Material(
         color: voted ? Palette.ink : Colors.transparent,
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Palette.ink, width: 1.5)),
+            borderRadius: BorderRadius.circular(14), side: BorderSide(color: Palette.ink, width: 1.5)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: _busy ? null : () => _mutate('/poll-options/${o.id}/vote'),
@@ -346,7 +346,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     if (_comments == null) return [const Center(child: Loading())];
     return [
       if (_comments!.isEmpty)
-        const Text('Nothing yet. Say something?', style: TextStyle(color: Palette.inkSoft)),
+        Text('Nothing yet. Say something?', style: TextStyle(color: Palette.inkSoft)),
       for (final c in _comments!)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -361,7 +361,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   TextSpan(
                       text: '  ${DateFormat('d MMM, HH:mm').format(c.createdAt)}',
-                      style: const TextStyle(color: Palette.inkSoft, fontSize: 12)),
+                      style: TextStyle(color: Palette.inkSoft, fontSize: 12)),
                 ])),
                 const SizedBox(height: 2),
                 Text(c.body, style: const TextStyle(fontSize: 15, height: 1.35)),
@@ -411,7 +411,7 @@ class _LockedNote extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Palette.ink, width: 1.5),
         ),
-        child: const Row(children: [
+        child: Row(children: [
           Icon(Icons.lock_outline_rounded, color: Palette.ink),
           SizedBox(width: 12),
           Expanded(

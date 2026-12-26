@@ -64,12 +64,12 @@ class _LoadingState extends State<Loading> {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Palette.ink)),
+          SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Palette.ink)),
           if (_slow) ...[
             const SizedBox(height: 16),
             Text('Waking the server…', style: HuddleTheme.display(20)),
             const SizedBox(height: 6),
-            const Text('It naps when nobody’s around. Up to a minute.',
+            Text('It naps when nobody’s around. Up to a minute.',
                 textAlign: TextAlign.center, style: TextStyle(color: Palette.inkSoft)),
           ],
         ]),
@@ -86,7 +86,7 @@ class ErrorRetry extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('That didn’t load', style: HuddleTheme.display(20)),
           const SizedBox(height: 6),
-          Text('$error', textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkSoft)),
+          Text('$error', textAlign: TextAlign.center, style: TextStyle(color: Palette.inkSoft)),
           const SizedBox(height: 16),
           OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
         ]),
@@ -105,7 +105,7 @@ class EmptyNote extends StatelessWidget {
           Text(title, textAlign: TextAlign.center, style: HuddleTheme.display(20)),
           if (body != null) ...[
             const SizedBox(height: 6),
-            Text(body!, textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkSoft)),
+            Text(body!, textAlign: TextAlign.center, style: TextStyle(color: Palette.inkSoft)),
           ],
         ]),
       );
@@ -201,7 +201,7 @@ final inkSegments = SegmentedButton.styleFrom(
   selectedBackgroundColor: Palette.ink,
   selectedForegroundColor: Palette.paper,
   foregroundColor: Palette.ink,
-  side: const BorderSide(color: Palette.ink, width: 1.5),
+  side: BorderSide(color: Palette.ink, width: 1.5),
 );
 
 /// Multi-select chip, ink when selected.
@@ -218,7 +218,7 @@ class PickChip extends StatelessWidget {
         selected: selected,
         showCheckmark: false,
         selectedColor: Palette.ink,
-        side: const BorderSide(color: Palette.ink, width: 1.5),
+        side: BorderSide(color: Palette.ink, width: 1.5),
         labelStyle: TextStyle(color: selected ? Palette.paper : Palette.ink, fontWeight: FontWeight.w600),
         materialTapTargetSize: MaterialTapTargetSize.padded,
         onSelected: onSelected,

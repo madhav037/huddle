@@ -195,7 +195,7 @@ class _PersonSheetState extends State<_PersonSheet> {
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(u == null ? 'Add someone' : u!.displayName, style: HuddleTheme.display(26)),
-          if (u != null) Text('@${u!.username}', style: const TextStyle(color: Palette.inkSoft)),
+          if (u != null) Text('@${u!.username}', style: TextStyle(color: Palette.inkSoft)),
           const SizedBox(height: 18),
           if (u == null) ...[
             TextField(

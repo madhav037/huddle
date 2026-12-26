@@ -253,12 +253,12 @@ class _AddTile extends StatelessWidget {
             ),
             padding: const EdgeInsets.all(10),
             child: wide
-                ? const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     Icon(Icons.add_rounded, color: Palette.ink),
                     SizedBox(width: 6),
                     Flexible(child: Text('Add photos', style: TextStyle(fontWeight: FontWeight.w700))),
                   ])
-                : const Icon(Icons.add_rounded, color: Palette.ink, size: 30),
+                : Icon(Icons.add_rounded, color: Palette.ink, size: 30),
           ),
         ),
       );
@@ -286,11 +286,11 @@ class _PendingTile extends StatelessWidget {
                 if (p.kind == 'photo')
                   Image.file(File(p.file.path), fit: BoxFit.cover, cacheWidth: 200, excludeFromSemantics: true)
                 else
-                  const ColoredBox(color: Palette.paperDeep, child: Icon(Icons.videocam_outlined)),
+                  ColoredBox(color: Palette.paperDeep, child: Icon(Icons.videocam_outlined)),
                 ColoredBox(color: Palette.ink.withValues(alpha: 0.55)),
                 Center(
                   child: failed
-                      ? const Column(mainAxisSize: MainAxisSize.min, children: [
+                      ? Column(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.refresh_rounded, color: Palette.paper),
                           Text('Retry', style: TextStyle(color: Palette.paper, fontWeight: FontWeight.w700)),
                         ])
@@ -321,7 +321,7 @@ class _MessageTile extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(left: 16),
         child: Row(children: [
-          Text(text, style: const TextStyle(color: Palette.inkSoft)),
+          Text(text, style: TextStyle(color: Palette.inkSoft)),
           if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
         ]),
       );

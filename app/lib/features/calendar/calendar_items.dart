@@ -130,7 +130,7 @@ class ItemTile extends StatelessWidget {
           'All day',
           name,
           public ? 'Public holiday' : 'Festival',
-          const _Swatch(color: Palette.paper, icon: Icons.celebration_outlined, iconColor: Palette.ink),
+          _Swatch(color: Palette.paper, icon: Icons.celebration_outlined, iconColor: Palette.ink),
         ),
       BirthdayItem(:final user) => (
           'All day',
@@ -161,7 +161,7 @@ class ItemTile extends StatelessWidget {
           child: Row(children: [
             SizedBox(
               width: 64,
-              child: Text(time, style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600, fontSize: 13)),
+              child: Text(time, style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600, fontSize: 13)),
             ),
             swatch,
             const SizedBox(width: 12),
@@ -172,10 +172,10 @@ class ItemTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 if (sub != null && sub.isNotEmpty)
-                  Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.inkSoft)),
+                  Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.inkSoft)),
               ]),
             ),
-            if (repeat) const Icon(Icons.repeat_rounded, size: 18, color: Palette.inkSoft, semanticLabel: 'Repeats'),
+            if (repeat) Icon(Icons.repeat_rounded, size: 18, color: Palette.inkSoft, semanticLabel: 'Repeats'),
           ]),
         ),
       ),

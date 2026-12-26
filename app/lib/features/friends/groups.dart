@@ -79,7 +79,7 @@ class SecretTag extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(color: Palette.ink, borderRadius: BorderRadius.circular(999)),
-        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.lock_rounded, size: 13, color: Palette.paper),
           SizedBox(width: 4),
           Text('Secret', style: TextStyle(color: Palette.paper, fontWeight: FontWeight.w700, fontSize: 12)),
@@ -160,7 +160,7 @@ class _InviteCardState extends State<InviteCard> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(g.name, style: HuddleTheme.display(19, weight: FontWeight.w700)),
-              Text('$owner invited you', style: const TextStyle(color: Palette.inkSoft)),
+              Text('$owner invited you', style: TextStyle(color: Palette.inkSoft)),
             ]),
           ),
         ]),
@@ -251,7 +251,7 @@ class _GroupViewState extends State<_GroupView> {
                   style: const TextStyle(fontSize: 16)),
               trailing: Text(
                 id == g.ownerId ? 'Owner' : (g.pendingIds.contains(id) ? 'Invited' : ''),
-                style: const TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600),
+                style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600),
               ),
             ),
           const SizedBox(height: 16),

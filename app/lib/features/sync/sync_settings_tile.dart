@@ -159,7 +159,7 @@ class _SyncSettingsTileState extends State<SyncSettingsTile> {
                     selectedBackgroundColor: Palette.ink,
                     selectedForegroundColor: Palette.paper,
                     foregroundColor: Palette.ink,
-                    side: const BorderSide(color: Palette.ink, width: 1.5),
+                    side: BorderSide(color: Palette.ink, width: 1.5),
                     minimumSize: const Size(48, 48),
                   ),
                   segments: const [
@@ -180,7 +180,7 @@ class _SyncSettingsTileState extends State<SyncSettingsTile> {
                 OutlinedButton.icon(
                   onPressed: _syncing ? null : _syncNow,
                   icon: _syncing
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink))
+                      ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.ink))
                       : const Icon(Icons.sync_rounded),
                   label: Text(_syncing ? 'Syncing…' : 'Sync now'),
                 ),
@@ -226,14 +226,14 @@ class _CalendarPickerState extends State<_CalendarPicker> {
             children: [
               Text('Which calendars?', style: HuddleTheme.display(24)),
               const SizedBox(height: 4),
-              const Text('Pick the ones your crew should know about.', style: TextStyle(color: Palette.inkSoft)),
+              Text('Pick the ones your crew should know about.', style: TextStyle(color: Palette.inkSoft)),
               const SizedBox(height: 12),
               Flexible(
                 child: FutureBuilder<List<Calendar>>(
                   future: _calendars,
                   builder: (context, snap) {
                     if (snap.connectionState != ConnectionState.done) {
-                      return const Padding(
+                      return Padding(
                         padding: EdgeInsets.all(32),
                         child: Center(child: CircularProgressIndicator(color: Palette.ink)),
                       );

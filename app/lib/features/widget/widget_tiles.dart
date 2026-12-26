@@ -156,7 +156,7 @@ class NextPlanTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
-                        style: const TextStyle(color: Palette.paper)),
+                        style: TextStyle(color: Palette.paper)),
                   ),
                 ]),
             ]),
@@ -192,7 +192,7 @@ class MiniMonthTile extends StatelessWidget {
           for (final d in const ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
             Expanded(
               child: Text(d,
-                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Palette.inkSoft)),
+                  textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Palette.inkSoft)),
             ),
         ]),
         const SizedBox(height: 3),
@@ -250,7 +250,7 @@ class MemoryTile extends StatelessWidget {
           const Spacer(),
           _fit(title, HuddleTheme.display(28)),
           const SizedBox(height: 6),
-          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.inkSoft)),
+          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.inkSoft)),
         ]),
       );
     }
@@ -266,7 +266,7 @@ class MemoryTile extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _fit(title, HuddleTheme.display(24, color: _amber)),
             const SizedBox(height: 3),
-            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.paper)),
+            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.paper)),
           ]),
         ),
       ]),

@@ -31,7 +31,7 @@ class MediaThumb extends StatelessWidget {
               media.thumbUrl ?? media.url,
               fit: BoxFit.cover,
               excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported_outlined, color: Palette.inkSoft),
+              errorBuilder: (_, _, _) => Icon(Icons.image_not_supported_outlined, color: Palette.inkSoft),
             ),
             if (video)
               Positioned(
@@ -41,10 +41,10 @@ class MediaThumb extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(color: Palette.ink, borderRadius: BorderRadius.circular(6)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.play_arrow_rounded, color: Palette.paper, size: 14),
+                    Icon(Icons.play_arrow_rounded, color: Palette.paper, size: 14),
                     if (media.duration != null)
                       Text(formatDuration(media.duration!),
-                          style: const TextStyle(color: Palette.paper, fontSize: 12, fontWeight: FontWeight.w700)),
+                          style: TextStyle(color: Palette.paper, fontSize: 12, fontWeight: FontWeight.w700)),
                   ]),
                 ),
               ),

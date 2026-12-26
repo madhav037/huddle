@@ -60,7 +60,7 @@ class _WhatsNewScreenState extends State<WhatsNewScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.end, children: [
                       Text(r.version, style: HuddleTheme.display(20, weight: FontWeight.w700)),
-                      Text(DateFormat('d MMM yyyy').format(r.date), style: const TextStyle(color: Palette.inkSoft)),
+                      Text(DateFormat('d MMM yyyy').format(r.date), style: TextStyle(color: Palette.inkSoft)),
                     ]),
                     if (r.notes.isNotEmpty) ...[
                       const SizedBox(height: 8),

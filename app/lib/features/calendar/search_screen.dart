@@ -114,7 +114,7 @@ class _SearchScreenState extends State<SearchScreen> {
           lastDay = d;
           rows.add(Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
-            child: Text(dayHeading(d), style: const TextStyle(fontWeight: FontWeight.w700, color: Palette.inkSoft)),
+            child: Text(dayHeading(d), style: TextStyle(fontWeight: FontWeight.w700, color: Palette.inkSoft)),
           ));
         }
         rows.add(ItemTile(EventItem(e), day: d, onTap: () => _open(e)));

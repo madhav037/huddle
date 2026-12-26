@@ -54,7 +54,7 @@ class FeatureRequest {
       );
 }
 
-const requestStatuses = [
+List<(String, String, Color)> get requestStatuses => [
   ('new', 'New', Palette.tomato),
   ('approved', 'Approved', Color(0xFFF2A541)),
   ('building', 'Building', Color(0xFF1C9C9C)),
@@ -225,7 +225,7 @@ class _RequestCard extends StatelessWidget {
                   IconButton(
                     tooltip: 'Delete request',
                     onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline_rounded, color: Palette.inkSoft),
+                    icon: Icon(Icons.delete_outline_rounded, color: Palette.inkSoft),
                   )
                 else
                   const SizedBox(width: 8),
@@ -258,7 +258,7 @@ class _RequestCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text('${Session.instance.nameOf(r.userId)} · ${DateFormat('d MMM').format(r.createdAt)}',
-                      style: const TextStyle(color: Palette.inkSoft)),
+                      style: TextStyle(color: Palette.inkSoft)),
                 ),
               ]),
               if (r.adminNote != null && r.adminNote!.isNotEmpty)
@@ -340,7 +340,7 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Request a feature', style: HuddleTheme.display(24)),
           const SizedBox(height: 6),
-          const Text('Everyone in the crew can see requests.', style: TextStyle(color: Palette.inkSoft)),
+          Text('Everyone in the crew can see requests.', style: TextStyle(color: Palette.inkSoft)),
           const SizedBox(height: 16),
           TextField(
             controller: _title,
@@ -364,7 +364,7 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
             ),
           ),
           const SizedBox(height: 4),
-          const Text('Easier to say it? Record a voice note too.', style: TextStyle(color: Palette.inkSoft)),
+          Text('Easier to say it? Record a voice note too.', style: TextStyle(color: Palette.inkSoft)),
           const SizedBox(height: 8),
           VoiceRecorder(onChanged: (p) => _voicePath = p),
           const SizedBox(height: 12),
@@ -436,7 +436,7 @@ class _AdminSheetState extends State<_AdminSheet> {
           ],
           if (r.prUrl != null) ...[
             const SizedBox(height: 8),
-            SelectableText('Merged: ${r.prUrl}', style: const TextStyle(color: Palette.inkSoft)),
+            SelectableText('Merged: ${r.prUrl}', style: TextStyle(color: Palette.inkSoft)),
           ],
           if (canApprove) ...[
             const SizedBox(height: 16),
@@ -462,7 +462,7 @@ class _AdminSheetState extends State<_AdminSheet> {
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text(help, style: const TextStyle(color: Palette.inkSoft)),
+                            Text(help, style: TextStyle(color: Palette.inkSoft)),
                           ]),
                         ),
                       ]),
@@ -476,7 +476,7 @@ class _AdminSheetState extends State<_AdminSheet> {
               label: Text(_busy ? 'Starting…' : 'Approve'),
             ),
             const SizedBox(height: 20),
-            const Text('Or just set a status', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600)),
+            Text('Or just set a status', style: TextStyle(color: Palette.inkSoft, fontWeight: FontWeight.w600)),
           ],
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [

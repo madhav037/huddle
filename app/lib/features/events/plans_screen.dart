@@ -202,7 +202,7 @@ class _PlansScreenState extends State<PlansScreen> {
         color: bg,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Palette.ink, width: 1.5)),
+            borderRadius: BorderRadius.circular(18), side: BorderSide(color: Palette.ink, width: 1.5)),
         child: InkWell(
           onTap: () => _open(e),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
