@@ -55,7 +55,8 @@ class CalendarData extends ChangeNotifier {
       final events = await fetchEvents(m, DateTime(m.year, m.month + 1));
       if (gen != _generation) return;
       _months[k] = events;
-      WidgetService.update(mergeOccurrences(_months.values));
+      WidgetService.update(mergeOccurrences(_months.values),
+          thisMonthLoaded: _months.containsKey(_key(DateTime.now())));
     } catch (e) {
       if (gen == _generation) _errors[k] = e;
     } finally {

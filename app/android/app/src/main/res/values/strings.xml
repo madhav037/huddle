@@ -2,4 +2,15 @@
 <resources>
     <string name="huddle_widget_description">Today and what\'s next with your crew</string>
     <string name="huddle_widget_empty">Nothing coming up. Make a plan?</string>
+    <string name="free_widget_label">Free tonight</string>
+    <string name="free_widget_description">Who in the crew is free this evening</string>
+    <string name="next_widget_label">Next plan</string>
+    <string name="next_widget_description">Countdown to your next plan and who\'s going</string>
+    <string name="month_widget_label">Mini month</string>
+    <string name="month_widget_description">This month, darker on the evenings friends are busy</string>
+    <string name="memory_widget_label">Memory of the day</string>
+    <string name="memory_widget_description">A photo from this day in the past</string>
+    <string name="picture_widget_content">ETP widget. Opens the app.</string>
+    <string name="picture_widget_empty">Open ETP to fill this in</string>
+    <string name="picture_widget_stale">Out of date · tap to refresh</string>
 </resources>

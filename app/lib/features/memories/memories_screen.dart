@@ -9,6 +9,7 @@ import '../events/event_detail_screen.dart';
 import '../friends/common.dart';
 import '../media/media_thumb.dart';
 import '../media/media_viewer.dart';
+import '../widget/widget_service.dart';
 
 /// "1 year ago", "3 months ago", "Last week"… for a past day relative to [now].
 String agoLabel(String day, DateTime now) {
@@ -72,6 +73,7 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
         _nextBefore = res['next_before'] as String?;
         _loaded = true;
       });
+      if (first) WidgetService.updateMemories([for (final m in [..._onThisDay, ..._timeline]) ...m.media]);
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
