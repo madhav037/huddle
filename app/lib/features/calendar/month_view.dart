@@ -168,7 +168,7 @@ class MonthPage extends StatelessWidget {
                   ]),
                   )),
                   if (holiday != null)
-                    Positioned(top: 0, right: 0, child: _HolidayCorner(public: isPublicHoliday(day))),
+                    Positioned(top: 0, right: 0, child: HolidayCorner(public: isPublicHoliday(day))),
                 ]),
               ),
             ),
@@ -238,23 +238,23 @@ class MonthPage extends StatelessWidget {
 
 /// Folded top-right corner on holiday tiles: black with an amber star for public
 /// holidays (days off), amber with a black star for festivals.
-class _HolidayCorner extends StatelessWidget {
+class HolidayCorner extends StatelessWidget {
   final bool public;
-  const _HolidayCorner({required this.public});
+  final double size;
+  const HolidayCorner({super.key, required this.public, this.size = 24});
 
   static const _amber = Color(0xFFF2A541);
-  static const _size = 24.0;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: _size,
-      height: _size,
+      width: size,
+      height: size,
       child: CustomPaint(
         painter: _CornerPainter(public ? Palette.ink : _amber),
         child: Align(
           alignment: const Alignment(0.75, -0.75),
-          child: Icon(Icons.star_rounded, size: 11, color: public ? _amber : Palette.ink),
+          child: Icon(Icons.star_rounded, size: size * 11 / 24, color: public ? _amber : Palette.ink),
         ),
       ),
     );

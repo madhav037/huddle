@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/picture_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/picture"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/picture_widget_content"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/picture_empty"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/huddle_widget_bg"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:padding="14dp"
+        android:text="@string/picture_widget_empty"
+        android:textColor="#161412"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/picture_stale"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/picture_widget_pill"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:paddingStart="12dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="5dp"
+        android:text="@string/picture_widget_stale"
+        android:textColor="#161412"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</FrameLayout>

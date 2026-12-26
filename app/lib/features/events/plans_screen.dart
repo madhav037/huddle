@@ -6,6 +6,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../calendar/calendar_math.dart';
 import '../calendar/calendar_screen.dart';
+import '../widget/widget_service.dart';
 import 'event_detail_screen.dart';
 import 'event_editor_screen.dart';
 import 'ui.dart';
@@ -58,7 +59,9 @@ class _PlansScreenState extends State<PlansScreen> {
     try {
       final now = DateTime.now();
       final events = await fetchEvents(dateOnly(now), addDays(now, 183));
-      if (mounted) setState(() => _events = events);
+      if (!mounted) return; // logged out meanwhile
+      WidgetService.updatePlans(events);
+      setState(() => _events = events);
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }

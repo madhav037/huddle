@@ -43,6 +43,30 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/huddle_widget_info" />
         </receiver>
+        <receiver android:name=".FreeTonightWidgetProvider" android:exported="false" android:label="@string/free_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/free_widget_info" />
+        </receiver>
+        <receiver android:name=".NextPlanWidgetProvider" android:exported="false" android:label="@string/next_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/next_widget_info" />
+        </receiver>
+        <receiver android:name=".MiniMonthWidgetProvider" android:exported="false" android:label="@string/month_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/month_widget_info" />
+        </receiver>
+        <receiver android:name=".MemoryWidgetProvider" android:exported="false" android:label="@string/memory_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/memory_widget_info" />
+        </receiver>
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_huddle" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="huddle" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
