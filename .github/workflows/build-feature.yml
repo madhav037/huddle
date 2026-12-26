@@ -1,6 +1,11 @@
 name: build-feature
-# Claude builds a feature request the admin approved in the app, then merges it into main.
-# Started by the server (repository_dispatch) or by hand from the Actions tab.
+# Claude builds a feature request the admin approved in the app, then it is merged into main.
+# Started by the server (repository_dispatch, payload: id + mode only) or by hand from the Actions tab.
+#
+# The repo is public and the request text comes from a friend, so:
+# - logs never print the request, its voice note link or the transcript;
+# - Claude runs in a read-only job with no hook secret and no push credentials;
+# - a separate job, which runs no repo code, applies the checked change and pushes it.
 on:
   repository_dispatch:
     types: [build-feature]
@@ -14,18 +19,19 @@ on:
         default: 'wait'
 
 concurrency:
-  group: build-feature # one build at a time; later approvals queue
+  group: build-feature-${{ github.event.client_payload.id || inputs.id }} # the same request never builds twice at once
 
-permissions:
-  contents: write
-  pull-requests: write
-  actions: write # to start the release in "release" mode
-  id-token: write
+env:
+  REQ_ID: ${{ github.event.client_payload.id || inputs.id }}
+  MODE: ${{ github.event.client_payload.mode || inputs.mode }}
+  API: ${{ vars.API_URL }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
     services:
       postgres:
         image: postgres:16
@@ -34,27 +40,21 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:pg@localhost:5432/postgres
-      API: ${{ vars.API_URL }}
-      HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
-      REQ_ID: ${{ github.event.client_payload.id || inputs.id }}
-      MODE: ${{ github.event.client_payload.mode || inputs.mode }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { persist-credentials: false }
 
       - name: Load the request from the server
+        env:
+          HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
         run: |
           [[ "$REQ_ID" =~ ^[0-9]+$ ]] || { echo "bad id"; exit 1; }
           curl -fsS -m 120 --retry 3 -H "x-hook-secret: $HOOK" "$API/hooks/feature-request/$REQ_ID" > "$RUNNER_TEMP/request.json"
           jq -r '"# \(.title)\n\nRequested by: \(.requested_by)\n\n## Details\n\(.details // "(none)")\n\n## Voice note transcript\n\(.transcript // "(no voice note)")\n"' \
             "$RUNNER_TEMP/request.json" > "$RUNNER_TEMP/request.md"
-          cat "$RUNNER_TEMP/request.md"
-          # One line each, so they can't inject into the environment file.
-          echo "REQ_TITLE=$(jq -r '.title | gsub("[\r\n]"; " ")' "$RUNNER_TEMP/request.json")" >> "$GITHUB_ENV"
-          echo "REQ_BY=$(jq -r '.requested_by | gsub("[\r\n]"; " ")' "$RUNNER_TEMP/request.json")" >> "$GITHUB_ENV"
           curl -fsS -m 60 -X POST -H "x-hook-secret: $HOOK" -H 'content-type: application/json' \
             -d "{\"id\":$REQ_ID,\"status\":\"building\"}" "$API/hooks/feature-build" > /dev/null
+          echo "Loaded request #$REQ_ID"
 
       - uses: actions/setup-node@v4
         with: { node-version: '22', cache: npm, cache-dependency-path: backend/package-lock.json }
@@ -64,13 +64,14 @@ jobs:
         with: { flutter-version: '3.44.0', channel: stable, cache: true }
       - run: flutter pub get
         working-directory: app
-      - run: git switch -c "feature/req-$REQ_ID"
 
       - name: Claude builds it
         uses: anthropics/claude-code-action@v1
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1 # keep the OAuth token out of the commands Claude runs
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }} # read-only in this job
           claude_args: '--max-turns 200 --allowedTools "Bash,Read,Write,Edit,Glob,Grep,TodoWrite"'
           prompt: |
             Build feature request #${{ env.REQ_ID }} for the ETP app in this repository.
@@ -82,45 +83,78 @@ jobs:
             (grill yourself), then build, then run both checks until they are clean:
               cd backend && npm test        (DATABASE_URL already points at a throwaway Postgres)
               cd app && flutter analyze && flutter test
-            Do not commit, push or open pull requests: the workflow does that after re-running the checks.
+            Do not commit, push or open pull requests: the workflow re-runs the checks and merges it.
 
-      - name: Re-check what Claude changed
+      - name: Re-check what Claude changed (no secrets in this step)
         run: |
           git add -A
           if git diff --cached --quiet; then echo "Claude changed nothing"; exit 1; fi
           if git diff --cached --name-only | grep -E '^(\.github/|\.claude/)'; then echo "workflow and Claude config files are off limits"; exit 1; fi
           (cd backend && npm test)
           (cd app && flutter analyze --no-fatal-infos && flutter test)
+          git diff --cached --binary > "$RUNNER_TEMP/change.patch"
+          cp "$RUNNER_TEMP/request.json" "$RUNNER_TEMP/request-meta.json"
+          git diff --cached --stat
 
-      - name: Merge into main
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: change
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/change.patch
+            ${{ runner.temp }}/request-meta.json
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write # to start the release in "release" mode
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/change
+      - name: Apply the checked change and push it to main
         run: |
+          meta="$RUNNER_TEMP/change/request-meta.json"
+          title=$(jq -r '.title | gsub("[\r\n]"; " ")' "$meta")
+          by=$(jq -r '.requested_by | gsub("[\r\n]"; " ")' "$meta")
+          git apply --index "$RUNNER_TEMP/change/change.patch"
+          if git diff --cached --name-only | grep -E '^(\.github/|\.claude/)'; then echo "off limits"; exit 1; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          printf 'Feature #%s: %s (requested by %s)\n\nBuilt by Claude from a feature request the admin approved.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' \
-            "$REQ_ID" "$REQ_TITLE" "$REQ_BY" > "$RUNNER_TEMP/msg.txt"
+          printf 'Feature #%s: %s (requested by %s)\n\nBuilt by Claude from a feature request the admin approved.\nDesign notes: docs/features/req-%s.md\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' \
+            "$REQ_ID" "$title" "$by" "$REQ_ID" > "$RUNNER_TEMP/msg.txt"
           git commit -q -F "$RUNNER_TEMP/msg.txt"
-          git push -q origin HEAD
-          printf 'Feature request #%s from %s, built by Claude.\n\nDesign notes: docs/features/req-%s.md\n\nRun: %s\n' \
-            "$REQ_ID" "$REQ_BY" "$REQ_ID" "$RUN_URL" > "$RUNNER_TEMP/body.md"
-          url=$(gh pr create --base main --head "feature/req-$REQ_ID" --title "Feature #$REQ_ID: $REQ_TITLE" --body-file "$RUNNER_TEMP/body.md")
-          gh pr merge "$url" --squash --delete-branch
-          echo "PR_URL=$url" >> "$GITHUB_ENV"
-
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
+          git fetch -q origin main && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "push failed"; exit 1; }
+          echo "COMMIT_URL=${{ github.server_url }}/${{ github.repository }}/commit/$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Tell the app it's built
+        env:
+          HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
         run: |
-          jq -n --argjson id "$REQ_ID" --arg url "$PR_URL" '{id: $id, status: "ready", url: $url}' |
+          jq -n --argjson id "$REQ_ID" --arg url "$COMMIT_URL" '{id: $id, status: "ready", url: $url}' |
             curl -fsS -m 120 --retry 3 -X POST -H "x-hook-secret: $HOOK" -H 'content-type: application/json' -d @- "$API/hooks/feature-build" > /dev/null
-
       - name: Release now (release mode)
         if: env.MODE == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release.yml --ref main
 
-      - name: Report a failed build
-        if: failure()
+  report-failure:
+    needs: [build, merge]
+    if: failure() || cancelled()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Tell the admin the build didn't finish
+        env:
+          HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [[ "$REQ_ID" =~ ^[0-9]+$ ]] || exit 0
           jq -n --argjson id "$REQ_ID" --arg url "$RUN_URL" '{id: $id, status: "failed", url: $url}' |

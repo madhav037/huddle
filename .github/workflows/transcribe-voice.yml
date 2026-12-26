@@ -1,12 +1,12 @@
 name: transcribe-voice
 # Turns a feature request's voice note into text with Whisper (free, runs on the GitHub runner),
-# so the admin can read it and Claude can build from it. Started by the server when a request has a voice note.
+# so the admin can read it and Claude can build from it. Started by the server with only the request id.
+# The repo is public: the voice note link and the transcript are never printed in the logs.
 on:
   repository_dispatch:
     types: [transcribe-voice]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   transcribe:
@@ -14,20 +14,21 @@ jobs:
     timeout-minutes: 30
     env:
       API: ${{ vars.API_URL }}
-      HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
       REQ_ID: ${{ github.event.client_payload.id }}
-      VOICE_URL: ${{ github.event.client_payload.voice_url }}
     steps:
-      - name: Download the voice note
-        run: |
-          [[ "$REQ_ID" =~ ^[0-9]+$ ]] || { echo "bad id"; exit 1; }
-          [[ "$VOICE_URL" == https://res.cloudinary.com/* ]] || { echo "not a Cloudinary upload"; exit 1; }
-          curl -fsSL -m 120 --max-filesize 50000000 -o "$RUNNER_TEMP/note" "$VOICE_URL"
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -q faster-whisper==1.1.1
-      - name: Transcribe (and translate to English if it isn't English)
+      - name: Download, transcribe (plus English if it isn't English) and save
+        env:
+          HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
         run: |
+          [[ "$REQ_ID" =~ ^[0-9]+$ ]] || { echo "bad id"; exit 1; }
+          url=$(curl -fsS -m 120 --retry 3 -H "x-hook-secret: $HOOK" "$API/hooks/feature-request/$REQ_ID" | jq -r '.voice_url // empty')
+          [ -n "$url" ] || { echo "no voice note"; exit 0; }
+          echo "::add-mask::$url"
+          [[ "$url" == https://res.cloudinary.com/* ]] || { echo "not a Cloudinary upload"; exit 1; }
+          curl -fsSL -m 120 --max-filesize 50000000 -o "$RUNNER_TEMP/note" "$url"
           python - "$RUNNER_TEMP/note" > "$RUNNER_TEMP/transcript.txt" <<'PY'
           import sys
           from faster_whisper import WhisperModel
@@ -39,9 +40,7 @@ jobs:
               text = f"{text}\n\nIn English: {' '.join(s.text.strip() for s in eng).strip()}"
           print(text or '(no speech heard)')
           PY
-          cat "$RUNNER_TEMP/transcript.txt"
-      - name: Save it on the request
-        run: |
           jq -n --argjson id "$REQ_ID" --rawfile text "$RUNNER_TEMP/transcript.txt" '{id: $id, text: ($text | .[0:8000])}' |
             curl -fsS -m 120 --retry 3 -X POST -H "x-hook-secret: $HOOK" -H 'content-type: application/json' \
               -d @- "$API/hooks/feature-request/transcript" > /dev/null
+          echo "Saved the transcript for request #$REQ_ID ($(wc -w < "$RUNNER_TEMP/transcript.txt") words)"

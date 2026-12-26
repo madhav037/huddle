@@ -62,7 +62,7 @@ routes.post('/feature-requests', async (req, res) => {
   );
   if (voiceUrl) {
     // Whisper on GitHub Actions writes the transcript back through the hook below; best effort.
-    github.dispatch('transcribe-voice', { id: String(rows[0].id), voice_url: voiceUrl }).catch((err) =>
+    github.dispatch('transcribe-voice', { id: String(rows[0].id) }).catch((err) =>
       console.error('transcribe dispatch failed:', err.message)
     );
   }
@@ -89,13 +89,8 @@ routes.patch('/feature-requests/:id', requireAdmin, async (req, res) => {
     set.build_mode = has(b, 'build_mode') ? v.oneOf(b.build_mode, 'build_mode', ['release', 'wait', 'local']) : 'wait';
     // Start Claude before saving, so a failed start leaves the request as it was. Local builds start on the laptop.
     if (set.build_mode !== 'local') {
-      await github.dispatch('build-feature', {
-        id: String(id),
-        title: before.title,
-        details: [before.details, before.transcript && `Voice note (transcript): ${before.transcript}`].filter(Boolean).join('\n\n'),
-        requested_by: await requesterName(before.user_id),
-        mode: set.build_mode,
-      });
+      // Only the id: the workflow fetches the text through the hook, so it never sits in a public event.
+      await github.dispatch('build-feature', { id: String(id), mode: set.build_mode });
     }
   }
   const cols = Object.keys(set);

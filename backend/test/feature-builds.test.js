@@ -32,7 +32,7 @@ test('approving a request starts a build; hooks move it to ready and released', 
     assert.equal(ok.status, 200);
     assert.equal(ok.body.status, 'approved');
     assert.equal(ok.body.build_mode, 'wait');
-    assert.deepEqual(dispatched, [{ type: 'build-feature', id: String(fr.id), title: 'Dark mode', details: 'pls', requested_by: 'asha', mode: 'wait' }]);
+    assert.deepEqual(dispatched, [{ type: 'build-feature', id: String(fr.id), mode: 'wait' }]);
 
     // Hooks need the secret.
     assert.equal((await api('POST', '/hooks/feature-build', { body: { id: fr.id, status: 'building' } })).status, 401);
@@ -92,7 +92,7 @@ test('voice notes get transcribed, local builds skip GitHub, laptop can fetch th
     const url = 'https://res.cloudinary.com/demo/video/upload/v1/huddle/note.m4a';
     const fr = (await api('POST', '/feature-requests', { token: ravi.token, body: { title: 'Polls', details: 'x'.repeat(3000), voice_url: url } })).body;
     assert.equal(fr.voice_url, url);
-    assert.deepEqual(dispatched, [{ type: 'transcribe-voice', id: String(fr.id), voice_url: url }]);
+    assert.deepEqual(dispatched, [{ type: 'transcribe-voice', id: String(fr.id) }]);
 
     const t = await api('POST', '/hooks/feature-request/transcript', { headers: hook, body: { id: fr.id, text: 'Make polls for trips' } });
     assert.equal(t.body.transcript, 'Make polls for trips');
@@ -106,10 +106,10 @@ test('voice notes get transcribed, local builds skip GitHub, laptop can fetch th
     assert.equal(got.body.transcript, 'Make polls for trips');
     assert.equal((await api('GET', `/hooks/feature-request/${fr.id}`)).status, 401);
 
-    // Approving a voice request for GitHub includes the transcript.
+    // Approving it for GitHub sends only the id and mode.
     await api('PATCH', `/feature-requests/${fr.id}`, { token: adminToken, body: { status: 'planned' } });
     await api('PATCH', `/feature-requests/${fr.id}`, { token: adminToken, body: { status: 'approved', build_mode: 'wait' } });
-    assert.match(dispatched[1].details, /Voice note \(transcript\): Make polls for trips/);
+    assert.deepEqual(dispatched[1], { type: 'build-feature', id: String(fr.id), mode: 'wait' });
     await push.idle();
   } finally {
     github.dispatch = realDispatch;

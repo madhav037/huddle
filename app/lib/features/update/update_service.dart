@@ -34,7 +34,7 @@ class ReleaseInfo {
     return ReleaseInfo(
       build: build,
       version: tag.startsWith('v') ? tag.substring(1) : tag,
-      notes: (j['body'] as String? ?? '').trim(),
+      notes: (j['body'] as String? ?? '').replaceAll('**', '').trim(),
       apkUrl: apk,
     );
   }
