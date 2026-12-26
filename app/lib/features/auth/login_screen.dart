@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
+import '../../core/password_field.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 
@@ -84,13 +85,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     decoration: const InputDecoration(labelText: 'Username'),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
+                  PasswordField(
                     controller: _password,
-                    obscureText: true,
+                    label: 'Password',
                     autofillHints: const [AutofillHints.password],
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _busy ? null : _login(),
-                    decoration: const InputDecoration(labelText: 'Password'),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),

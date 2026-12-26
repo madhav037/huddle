@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/api.dart';
 import '../../core/models.dart';
+import '../../core/password_field.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../friends/common.dart';
@@ -217,16 +218,11 @@ class _PasswordSheetState extends State<_PasswordSheet> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Change password', style: HuddleTheme.display(24)),
           const SizedBox(height: 16),
-          TextField(
-              controller: _current,
-              obscureText: true,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Current password')),
+          PasswordField(controller: _current, label: 'Current password', autofocus: true),
           const SizedBox(height: 12),
-          TextField(controller: _next, obscureText: true, decoration: const InputDecoration(labelText: 'New password')),
+          PasswordField(controller: _next, label: 'New password'),
           const SizedBox(height: 12),
-          TextField(
-              controller: _again, obscureText: true, decoration: const InputDecoration(labelText: 'New password again')),
+          PasswordField(controller: _again, label: 'New password again'),
           const SizedBox(height: 20),
           FormError(_error),
           FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Changing…' : 'Change password')),
