@@ -10,6 +10,7 @@ import '../friends/common.dart';
 import '../reminders/reminder_tile.dart';
 import '../requests/feature_requests_screen.dart';
 import '../sync/sync_settings_tile.dart';
+import 'birthday_dialog.dart';
 import '../update/update_tile.dart';
 import '../update/whats_new_screen.dart';
 
@@ -47,15 +48,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _pickBirthday() async {
-    final now = DateTime.now();
-    final d = await showDatePicker(
-      context: context,
-      initialDate: DateTime.tryParse(_birthday ?? '') ?? DateTime(now.year - 20, now.month, now.day),
-      firstDate: DateTime(1920),
-      lastDate: now,
-      initialEntryMode: DatePickerEntryMode.input,
-    );
-    if (d != null) setState(() => _birthday = dayKey(d));
+    final d = await pickBirthday(context, DateTime.tryParse(_birthday ?? ''));
+    if (d != null && mounted) setState(() => _birthday = dayKey(d));
   }
 
   Future<void> _logout() async {
