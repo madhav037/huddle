@@ -60,7 +60,7 @@ Setting a weekly phone reminder for this helps. Being on Wi-Fi or mobile data is
 
 > ⚠️ If **SideStore itself** expires (more than 7 days without a refresh), you'll need the laptop again to redo Part 3. ETP's data is safe on the server either way; nothing is lost.
 
-**Updates:** when ETP tells you a new version is out, open **SideStore** → **My Apps** → tap **Update** next to ETP. (The button inside ETP says "Update in AltStore"; on SideStore it just copies the link, so go to SideStore yourself.)
+**Updates:** when ETP tells you a new version is out, tap **Update in SideStore**. It opens SideStore; go to **My Apps** and tap **Update** next to ETP (keep LocalDevVPN connected).
 
 **What's different on iPhone:** there are no notifications and no home-screen widgets yet. Everything else works the same as Android.
 

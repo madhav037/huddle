@@ -178,16 +178,18 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     });
   }
 
-  Future<void> _openAltStore() async {
-    final link = Uri.parse('altstore://source?url=${Uri.encodeComponent(altStoreSourceUrl)}');
-    var opened = false;
-    try {
-      opened = await launchUrl(link, mode: LaunchMode.externalApplication);
-    } catch (_) {}
-    if (opened || !mounted) return;
+  Future<void> _openStore() async {
+    final source = Uri.encodeComponent(altStoreSourceUrl);
+    // SideStore first (the iPhone guide uses it), then AltStore; both take the same source link.
+    for (final scheme in ['sidestore', 'altstore']) {
+      try {
+        if (await launchUrl(Uri.parse('$scheme://source?url=$source'), mode: LaunchMode.externalApplication)) return;
+      } catch (_) {}
+    }
+    if (!mounted) return;
     await Clipboard.setData(const ClipboardData(text: altStoreSourceUrl));
     if (mounted) {
-      setState(() => _error = "Couldn't open AltStore, so the source link is copied. In AltStore, go to Sources, tap +, and paste it.");
+      setState(() => _error = "Couldn't open SideStore, so the source link is copied. In SideStore, go to Sources, tap +, and paste it.");
     }
   }
 
@@ -215,7 +217,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             Text('Fixes and small improvements.', style: text.bodyMedium),
           const SizedBox(height: 14),
           if (_ios)
-            Text('Open AltStore, go to My Apps and tap Update next to ETP.',
+            Text('Open SideStore (or AltStore), go to My Apps and tap Update next to ETP.',
                 style: text.bodyMedium?.copyWith(color: Palette.inkSoft)),
           if (_downloading) ...[
             LinearProgressIndicator(
@@ -247,8 +249,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             ),
             const SizedBox(width: 8),
             FilledButton(
-              onPressed: _downloading ? null : (_ios ? _openAltStore : _download),
-              child: Text(_ios ? 'Update in AltStore' : (_installing || _error != null ? 'Update again' : 'Update')),
+              onPressed: _downloading ? null : (_ios ? _openStore : _download),
+              child: Text(_ios ? 'Update in SideStore' : (_installing || _error != null ? 'Update again' : 'Update')),
             ),
           ]),
         ]),
