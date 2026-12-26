@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - run: pip install -q faster-whisper==1.1.1 requests
+      - run: pip install -q 'faster-whisper>=1.2' requests # 1.1 breaks with current PyAV
       - name: Download, transcribe (plus English if it isn't English) and save
         env:
           HOOK: ${{ secrets.BUILD_HOOK_SECRET }}

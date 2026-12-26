@@ -66,7 +66,11 @@ jobs:
         working-directory: app
 
       - name: Tools Claude's command sandbox needs
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq socat bubblewrap > /dev/null
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq socat bubblewrap > /dev/null
+          # Ubuntu 24.04 blocks the user namespaces bubblewrap needs; without them Claude's shell can't start.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / --dev /dev true && echo "sandbox ok"
       - name: Claude builds it
         uses: anthropics/claude-code-action@v1
         env:
