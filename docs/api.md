@@ -147,11 +147,25 @@ Server pushes (never including hidden titles): invited to plan/trip, RSVP on you
 new comment on a plan you're in, new poll option.
 
 ## Feature requests
-`POST /feature-requests` `{title (1..120), details? (..2000)}` → `FeatureRequest`. Pushes to every admin.
+`POST /feature-requests` `{title (1..120), details? (..4000), voice_url? (our Cloudinary upload)}` → `FeatureRequest`. Pushes to every admin.
+A voice note starts the `transcribe-voice` workflow (Whisper on GitHub Actions), which fills `transcript` a few minutes later.
 `GET /feature-requests` → `[FeatureRequest]` everyone's, newest first (the crew can see what's asked).
-`PATCH /feature-requests/:id` (admin only) `{status?, admin_note?}` → `FeatureRequest`. Pushes to the requester when status changes.
+`PATCH /feature-requests/:id` (admin only) `{status?, admin_note?, build_mode?}` → `FeatureRequest`. Pushes to the requester when status changes.
+Setting `status: "approved"` with `build_mode`:
+- `"wait"` (default): starts the `build-feature` workflow; Claude builds it and merges into main; it ships with the admin's next release.
+- `"release"`: the same, then the workflow starts a release right away.
+- `"local"`: nothing starts; the admin runs `/build-feature <id>` in Claude Code on the laptop.
+`502`/`503` if GitHub could not be reached (the request is left unchanged).
 `DELETE /feature-requests/:id` (requester or admin) → `{ok:true}`
-`FeatureRequest = { id, user_id, title, details|null, status: "new"|"planned"|"doing"|"done"|"declined", admin_note|null, created_at, updated_at }`
+`FeatureRequest = { id, user_id, title, details|null, voice_url|null, transcript|null, status, build_mode|null, admin_note|null, pr_url|null, released_in|null, created_at, updated_at }`
+`status`: `new | approved | building | ready (merged, waiting for a release) | planned | doing | done | declined`.
+
+Build hooks (header `x-hook-secret: BUILD_HOOK_SECRET`, used by GitHub Actions and the laptop command, no login):
+- `GET /hooks/feature-request/:id` → the request plus `requested_by` (display name).
+- `POST /hooks/feature-request/transcript` `{id, text}` saves a voice-note transcript.
+- `POST /hooks/feature-build` `{id, status: "building"|"ready"|"failed", url?}`. `failed` puts it back to `planned` with the run link in `admin_note` and pushes to admins.
+- `GET /hooks/feature-build/ready` → `[{id, title, requested_by}]` for the release notes.
+- `POST /hooks/feature-build/released` `{version, ids}` marks those done; each requester gets a congratulations push and everyone else a "ETP <version> is out" push naming the features and who asked.
 
 ## Admin notifications
 

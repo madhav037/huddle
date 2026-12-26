@@ -35,10 +35,10 @@ await bootstrapAdmin();
 const server = app.listen(0);
 const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-export async function api(method, path, { token, body } = {}) {
+export async function api(method, path, { token, body, headers } = {}) {
   const res = await fetch(baseUrl + path, {
     method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, body: await res.json() };

@@ -1,9 +1,7 @@
 name: deploy-backend
 # Render isn't linked to GitHub (public-repo deploy), so trigger deploys through the Render API.
+# The release workflow deploys the server together with the app; run this by hand only for an urgent server fix.
 on:
-  push:
-    branches: [main]
-    paths: ['backend/**']
   workflow_dispatch:
 
 jobs:

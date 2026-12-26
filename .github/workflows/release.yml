@@ -110,13 +110,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Release notes (the typed notes, else commits since the last release)
+      - name: Deploy the server first, if it changed since the last release
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SERVICE: ${{ vars.RENDER_SERVICE_ID }}
+        run: |
+          prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- backend; then echo "server unchanged"; exit 0; fi
+          id=$(curl -fsS -X POST "https://api.render.com/v1/services/$SERVICE/deploys" \
+            -H "Authorization: Bearer $RENDER_API_KEY" -H "Content-Type: application/json" -d '{}' | jq -r .id)
+          for i in $(seq 1 80); do
+            st=$(curl -fsS "https://api.render.com/v1/services/$SERVICE/deploys/$id" -H "Authorization: Bearer $RENDER_API_KEY" | jq -r .status)
+            echo "deploy $id: $st"
+            case "$st" in live) exit 0 ;; build_failed|update_failed|pre_deploy_failed|canceled) exit 1 ;; esac
+            sleep 15
+          done
+          echo "server deploy timed out"; exit 1
+      - name: Release notes (typed notes or recent commits, then the friends' features with credit)
         env:
           NOTES: ${{ inputs.notes }}
+          API: ${{ vars.API_URL }}
+          HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
         run: |
-          if [ -n "$NOTES" ]; then printf '%s\n' "$NOTES" > notes.md; cat notes.md; exit 0; fi
-          prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
-          git log ${prev:+$prev..}HEAD --no-merges --pretty='- %s' | head -15 > notes.md
+          if [ -n "$NOTES" ]; then
+            printf '%s\n' "$NOTES" > notes.md
+          else
+            prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+            git log ${prev:+$prev..}HEAD --no-merges --pretty='- %s' | grep -v '^- Feature #' | head -15 > notes.md
+          fi
+          # Built feature requests waiting to ship; an old server or no secret just means none.
+          curl -fsS -m 120 --retry 3 -H "x-hook-secret: $HOOK" "$API/hooks/feature-build/ready" > features.json 2>/dev/null || echo '[]' > features.json
+          jq -e 'type == "array"' features.json > /dev/null || echo '[]' > features.json
+          jq -r 'if length > 0 then "\n**New, thanks to the crew:**\n" + (map("- \(.title), requested by \(.requested_by)") | join("\n")) else empty end' features.json >> notes.md
           cat notes.md
       - uses: actions/download-artifact@v4
       - uses: softprops/action-gh-release@v2
@@ -130,3 +155,12 @@ jobs:
             android/huddle.apk
             ios/huddle.ipa
             ios/altstore-source.json
+      - name: Mark the shipped features done (tells each requester)
+        env:
+          API: ${{ vars.API_URL }}
+          HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
+        run: |
+          jq -e 'length > 0' features.json > /dev/null || exit 0
+          jq -c --arg v "0.1.${{ github.run_number }}" '{version: $v, ids: map(.id)}' features.json |
+            curl -fsS -m 120 --retry 3 -X POST -H "x-hook-secret: $HOOK" -H 'content-type: application/json' \
+              -d @- "$API/hooks/feature-build/released" || echo "could not mark them done"

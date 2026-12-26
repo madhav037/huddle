@@ -16,11 +16,11 @@ test('feature requests: create, list, permissions, pushes', async () => {
 
     assert.equal((await api('POST', '/feature-requests', { token: asker.token, body: { title: '' } })).status, 400);
     assert.equal((await api('POST', '/feature-requests', { token: asker.token, body: { title: 'x'.repeat(121) } })).status, 400);
-    assert.equal((await api('POST', '/feature-requests', { token: asker.token, body: { title: 'ok', details: 'x'.repeat(2001) } })).status, 400);
+    assert.equal((await api('POST', '/feature-requests', { token: asker.token, body: { title: 'ok', details: 'x'.repeat(4001) } })).status, 400);
 
     const c = await api('POST', '/feature-requests', { token: asker.token, body: { title: 'Dark mode', details: 'please' } });
     assert.equal(c.status, 200);
-    assert.deepEqual(Object.keys(c.body).sort(), ['admin_note', 'created_at', 'details', 'id', 'status', 'title', 'updated_at', 'user_id']);
+    assert.deepEqual(Object.keys(c.body).sort(), ['admin_note', 'build_mode', 'created_at', 'details', 'id', 'pr_url', 'released_in', 'status', 'title', 'transcript', 'updated_at', 'user_id', 'voice_url']);
     assert.equal(c.body.status, 'new');
     assert.equal(c.body.user_id, asker.id);
     await push.idle();

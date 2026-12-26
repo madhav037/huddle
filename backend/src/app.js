@@ -3,7 +3,7 @@ import { publicRoutes, routes as account } from './routes/account.js';
 import { routes as lists } from './routes/lists.js';
 import { routes as events } from './routes/events.js';
 import { routes as media } from './routes/media.js';
-import { routes as featureRequests } from './routes/feature-requests.js';
+import { routes as featureRequests, hookRoutes } from './routes/feature-requests.js';
 import { routes as messages } from './routes/messages.js';
 import { HttpError } from './validate.js';
 
@@ -22,6 +22,7 @@ app.use((req, res, next) => {
 // Pinged by the keep-alive cron: must never touch the DB.
 app.get('/health', (req, res) => res.json({ ok: true }));
 
+app.use(hookRoutes); // GitHub Actions: secret header instead of a login
 app.use(publicRoutes);
 app.use(account); // installs requireAuth for everything below
 app.use(lists);
