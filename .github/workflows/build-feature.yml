@@ -104,6 +104,10 @@ jobs:
           cp "$RUNNER_TEMP/request.json" "$RUNNER_TEMP/request-meta.json"
           git diff --cached --stat
 
+      - name: Show Claude's design note if the build was rejected (it would be public in the commit anyway)
+        if: failure()
+        run: cat "docs/features/req-$REQ_ID.md" 2>/dev/null || echo "no design note"
+
       - uses: actions/upload-artifact@v4
         with:
           name: change
