@@ -131,6 +131,7 @@ class MonthPage extends StatelessWidget {
           opacity: inMonth ? 1 : 0.4,
           child: Material(
             color: busyShades[level],
+            clipBehavior: Clip.antiAlias, // trims the holiday corner to the rounded tile
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
               side: isSelected
@@ -144,21 +145,15 @@ class MonthPage extends StatelessWidget {
               onTap: () => onSelect(day),
               child: SizedBox(
                 height: _tileH,
-                child: Padding(
+                child: Stack(children: [
+                  Positioned.fill(child: Padding(
                   padding: const EdgeInsets.fromLTRB(7, 5, 5, 6),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     // 19px bold counts as large text, so white on the darkest green passes.
                     Text('${day.day}', style: HuddleTheme.display(19, color: fg)),
                     const Spacer(),
                     Row(children: [
-                      // Public holidays (days off) get a filled star, festivals an outline.
-                      if (holiday != null)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 1),
-                          child: Icon(isPublicHoliday(day) ? Icons.star_rounded : Icons.star_outline_rounded,
-                              size: 9, color: level == 3 ? Colors.white : Palette.tomato),
-                        ),
-                      for (final c in dots.take(holiday == null ? 3 : 2))
+                      for (final c in dots.take(3))
                         Container(
                           width: 7,
                           height: 7,
@@ -171,7 +166,10 @@ class MonthPage extends StatelessWidget {
                         ),
                     ]),
                   ]),
-                ),
+                  )),
+                  if (holiday != null)
+                    Positioned(top: 0, right: 0, child: _HolidayCorner(public: isPublicHoliday(day))),
+                ]),
               ),
             ),
           ),
@@ -236,4 +234,47 @@ class MonthPage extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Folded top-right corner on holiday tiles: black with an amber star for public
+/// holidays (days off), amber with a black star for festivals.
+class _HolidayCorner extends StatelessWidget {
+  final bool public;
+  const _HolidayCorner({required this.public});
+
+  static const _amber = Color(0xFFF2A541);
+  static const _size = 24.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: _size,
+      height: _size,
+      child: CustomPaint(
+        painter: _CornerPainter(public ? Palette.ink : _amber),
+        child: Align(
+          alignment: const Alignment(0.75, -0.75),
+          child: Icon(Icons.star_rounded, size: 11, color: public ? _amber : Palette.ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _CornerPainter extends CustomPainter {
+  final Color color;
+  const _CornerPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_CornerPainter old) => old.color != color;
 }
