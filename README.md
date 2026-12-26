@@ -6,7 +6,7 @@ A private shared calendar for our friend group: see who's free, plan meetups and
 Get the newest build from [Releases](../../releases/latest):
 
 - **Android:** download `huddle.apk` on the phone and open it (allow "install unknown apps" once).
-- **iPhone:** install [AltStore](https://altstore.io) with your Apple ID, download `huddle.ipa`, and open it in AltStore. A free Apple ID needs AltStore to refresh the app every 7 days (it does this automatically when your phone and computer are on the same Wi-Fi).
+- **iPhone:** follow [docs/iphone-install.md](docs/iphone-install.md) (SideStore, laptop needed once). Or install [AltStore](https://altstore.io) with your Apple ID, download `huddle.ipa`, and open it in AltStore. A free Apple ID needs AltStore to refresh the app every 7 days (it does this automatically when your phone and computer are on the same Wi-Fi).
 
 ## Getting updates
 When a batch of features is ready, the admin publishes a release from the Actions tab (**release → Run workflow** on `main`). The app tells you when one is out.
