@@ -29,6 +29,7 @@ abstract class PictureWidgetProvider(private val key: String) : HomeWidgetProvid
         for (id in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.picture_widget)
             if (picture != null) views.setImageViewBitmap(R.id.picture, picture)
+            widgetData.getString("${key}_label", null)?.let { views.setContentDescription(R.id.picture, it) }
             views.setViewVisibility(R.id.picture, if (picture != null) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.picture_empty, if (picture != null) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.picture_stale, if (stale) View.VISIBLE else View.GONE)

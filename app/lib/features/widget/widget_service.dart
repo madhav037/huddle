@@ -151,6 +151,7 @@ class WidgetService {
     var until = addDays(today, 1); // when the picture goes out of date
     final List<Object?> content; // everything the picture depends on
     final Size size;
+    final String label; // read out by screen readers
     final Future<Widget> Function() draw;
 
     switch (key) {
@@ -159,12 +160,14 @@ class WidgetService {
         final free = [for (final m in freeTonight(people, month, today)) m.id];
         content = [free, for (final f in faces) ...[f.$1, f.$2, f.$3]];
         size = FreeTonightTile.size;
+        label = '${free.length} of ${people.length} free tonight${free.isEmpty ? '' : ': ${free.map(Session.instance.nameOf).join(', ')}'}';
         draw = () async => FreeTonightTile(freeIds: free, total: people.length, day: today);
       case 'widget_month':
         if (month == null) return;
         final cells = monthCells(people, month, now);
         content = [for (final c in cells) ...[c.level, c.publicHoliday]];
         size = MiniMonthTile.size;
+        label = '${DateFormat('MMMM').format(today)}: how busy the crew is each evening';
         draw = () async => MiniMonthTile(month: today, cells: cells);
       case 'widget_next':
         final plans = _plans;
@@ -176,6 +179,7 @@ class WidgetService {
             ? const []
             : [p.title, p.startsAt, p.endsAt, countdown(p, now), color.toARGB32(), busyIds(p).toList(), for (final f in faces) ...[f.$1, f.$2, f.$3]];
         size = NextPlanTile.size;
+        label = p == null ? 'Nothing planned yet' : '${p.title ?? 'Your plan'}, ${countdown(p, now)}';
         draw = () async => NextPlanTile(plan: p, now: now, color: color);
       default:
         final media = _media;
@@ -183,16 +187,17 @@ class WidgetService {
         final m = memoryPhoto(media, now);
         content = [m?.id, m?.url, m?.caption];
         size = MemoryTile.size;
-        draw = () async {
-          if (m == null) return const MemoryTile.empty();
+        if (m == null) {
+          label = 'No photos yet';
+          draw = () async => const MemoryTile.empty();
+        } else {
           final date = DateFormat('d MMM y').format(DateTime.parse(m.day));
           final caption = m.caption?.trim() ?? '';
-          return MemoryTile(
-            photo: await _download(m.thumbUrl ?? m.url),
-            title: isOnThisDay(m.day, now) ? agoLabel(m.day, now) : 'Latest photo',
-            sub: caption.isEmpty ? date : '$date · $caption',
-          );
-        };
+          final title = isOnThisDay(m.day, now) ? agoLabel(m.day, now) : 'Latest photo';
+          final sub = caption.isEmpty ? date : '$date · $caption';
+          label = '$title, $sub';
+          draw = () async => MemoryTile(photo: await _download(m.thumbUrl ?? m.url), title: title, sub: sub);
+        }
     }
 
     final signature = [me, dayKey(today), ...content].join('|');
@@ -200,6 +205,7 @@ class WidgetService {
     final ratio = ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 2;
     await HomeWidget.renderFlutterWidget(await draw(),
         key: key, logicalSize: size, pixelRatio: ratio.clamp(1.0, 2.5)); // sharp enough, easy on memory
+    await HomeWidget.saveWidgetData<String>('${key}_label', label);
     await HomeWidget.saveWidgetData<String>('${key}_until', '${until.millisecondsSinceEpoch}');
     // Drawn in the fallback font (offline)? Leave it unsigned so the next load redraws it.
     await HomeWidget.saveWidgetData<String>('${key}_sig', fontsReady ? signature : '');
@@ -246,6 +252,7 @@ class WidgetService {
     for (final key in _pictures.keys) {
       try {
         await HomeWidget.saveWidgetData<String>(key, null); // deletes the PNG too
+        await HomeWidget.saveWidgetData<String>('${key}_label', null);
         await HomeWidget.saveWidgetData<String>('${key}_sig', null);
         await _redraw(key);
       } catch (e) {
