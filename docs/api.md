@@ -147,7 +147,7 @@ Server pushes (never including hidden titles): invited to plan/trip, RSVP on you
 new comment on a plan you're in, new poll option.
 
 ## Feature requests
-`POST /feature-requests` `{title (1..120), details? (..4000), voice_url? (our Cloudinary upload)}` → `FeatureRequest`. Pushes to every admin.
+`POST /feature-requests` `{title (1..120), details? (..4000), voice_url? (our Cloudinary upload), image_url? (our Cloudinary image: a screenshot, so it can double as a bug report)}` → `FeatureRequest`. Pushes to every admin.
 A voice note starts the `transcribe-voice` workflow (Whisper on GitHub Actions), which fills `transcript` a few minutes later.
 `GET /feature-requests` → `[FeatureRequest]` everyone's, newest first (the crew can see what's asked).
 `PATCH /feature-requests/:id` (admin only) `{status?, admin_note?, build_mode?}` → `FeatureRequest`. Pushes to the requester when status changes.

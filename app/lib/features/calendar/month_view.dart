@@ -91,7 +91,7 @@ class MonthPage extends StatelessWidget {
       child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
         Text(onlyUserId == null ? 'Friends busy:  few' : 'Busy tonight:  no', style: style),
         const SizedBox(width: 6),
-        for (final c in busyShades)
+        for (final c in currentBusyShades)
           Container(
             width: 14,
             height: 14,
@@ -130,7 +130,7 @@ class MonthPage extends StatelessWidget {
         child: Opacity(
           opacity: inMonth ? 1 : 0.4,
           child: Material(
-            color: busyShades[level],
+            color: busyShade(level),
             clipBehavior: Clip.antiAlias, // trims the holiday corner to the rounded tile
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
@@ -193,7 +193,7 @@ class MonthPage extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(14, 14, 14, 0),
       padding: const EdgeInsets.fromLTRB(0, 18, 0, 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Palette.dark ? Palette.paperDeep : Colors.white,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Palette.ink, width: 1.5),
       ),

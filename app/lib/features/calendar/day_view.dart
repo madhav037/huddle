@@ -111,7 +111,7 @@ class _DayPersonPageState extends State<DayPersonPage> {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       decoration: BoxDecoration(
-        color: gap == null ? Palette.paperDeep : freeGreenText,
+        color: gap == null ? Palette.paperDeep : const Color(0xFF2F6E48),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Palette.ink, width: 1.5),
       ),

@@ -78,6 +78,20 @@ test('approving a request starts a build; hooks move it to ready and released', 
   }
 });
 
+test('a screenshot must be one of our Cloudinary images', async () => {
+  process.env.CLOUDINARY_CLOUD_NAME = 'demo';
+  const mia = await makeUser(adminToken, 'mia_img');
+  for (const image_url of ['https://evil.example/a.png', 'https://res.cloudinary.com/demo/video/upload/a.m4a', 'https://res.cloudinary.com/other/image/upload/a.png']) {
+    const bad = await api('POST', '/feature-requests', { token: mia.token, body: { title: 'Dark mode bug', image_url } });
+    assert.equal(bad.status, 400);
+  }
+  const url = 'https://res.cloudinary.com/demo/image/upload/v1/huddle/shot.jpg';
+  const ok = await api('POST', '/feature-requests', { token: mia.token, body: { title: 'Dark mode bug', image_url: url } });
+  assert.equal(ok.body.image_url, url);
+  const none = await api('POST', '/feature-requests', { token: mia.token, body: { title: 'No image' } });
+  assert.equal(none.body.image_url, null);
+});
+
 test('voice notes get transcribed, local builds skip GitHub, laptop can fetch the request', async () => {
   const dispatched = [];
   const realDispatch = github.dispatch;

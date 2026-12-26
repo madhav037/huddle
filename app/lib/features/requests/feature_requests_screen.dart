@@ -16,6 +16,7 @@ class FeatureRequest {
   final String title;
   final String? details;
   final String? voiceUrl;
+  final String? imageUrl; // optional screenshot, so a request can double as a bug report
   final String? transcript; // Whisper's text of the voice note, filled in a few minutes after sending
   final String status; // new | approved | building | ready | planned | doing | done | declined
   final String? buildMode; // release | wait | local, set when approved
@@ -29,6 +30,7 @@ class FeatureRequest {
     required this.title,
     this.details,
     this.voiceUrl,
+    this.imageUrl,
     this.transcript,
     required this.status,
     this.buildMode,
@@ -44,6 +46,7 @@ class FeatureRequest {
         title: j['title'] as String,
         details: j['details'] as String?,
         voiceUrl: j['voice_url'] as String?,
+        imageUrl: j['image_url'] as String?,
         transcript: j['transcript'] as String?,
         status: (j['status'] ?? 'new') as String,
         buildMode: j['build_mode'] as String?,
@@ -235,6 +238,34 @@ class _RequestCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 6, right: 8),
                   child: Text(r.details!, style: const TextStyle(fontSize: 15, height: 1.35)),
                 ),
+              if (r.imageUrl != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, right: 8),
+                  child: GestureDetector(
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => Dialog(child: InteractiveViewer(child: Image.network(r.imageUrl!))),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 220),
+                        child: Image.network(
+                          cloudinaryTransform(r.imageUrl!, 'c_limit,w_900,q_auto'),
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                          semanticLabel: 'Screenshot attached to the request',
+                          errorBuilder: (_, _, _) => Container(
+                            height: 60,
+                            alignment: Alignment.center,
+                            color: Palette.paperDeep,
+                            child: Text('Image unavailable', style: TextStyle(color: Palette.inkSoft)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (r.voiceUrl != null)
                 Padding(padding: const EdgeInsets.only(top: 10, right: 8), child: VoicePlayer(url: r.voiceUrl)),
               if (r.voiceUrl != null)
@@ -290,6 +321,7 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
   final _title = TextEditingController();
   final _details = TextEditingController();
   String? _voicePath;
+  XFile? _image;
   String? _progress;
   bool _busy = false;
   String? _error;
@@ -316,10 +348,17 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
         final up = await uploadToCloudinary(XFile(_voicePath!), 'video');
         voiceUrl = up['secure_url'] as String?;
       }
+      String? imageUrl;
+      if (_image != null) {
+        setState(() => _progress = 'Uploading screenshot…');
+        final up = await uploadToCloudinary(_image!, 'image');
+        imageUrl = up['secure_url'] as String?;
+      }
       await Api.instance.post('/feature-requests', {
         'title': title,
         if (details.isNotEmpty) 'details': details,
         'voice_url': ?voiceUrl,
+        'image_url': ?imageUrl,
       });
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -331,6 +370,15 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
           _progress = null;
         });
       }
+    }
+  }
+
+  Future<void> _pickImage() async {
+    try {
+      final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 85);
+      if (x != null && mounted) setState(() => _image = x);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not open your photos. Allow access in your phone settings.');
     }
   }
 
@@ -367,6 +415,23 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
           Text('Easier to say it? Record a voice note too.', style: TextStyle(color: Palette.inkSoft)),
           const SizedBox(height: 8),
           VoiceRecorder(onChanged: (p) => _voicePath = p),
+          const SizedBox(height: 12),
+          Text('Seen a bug? Attach a screenshot. Everyone can see it.', style: TextStyle(color: Palette.inkSoft)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _pickImage,
+              icon: const Icon(Icons.image_outlined),
+              label: Text(_image == null ? 'Attach a screenshot' : 'Change screenshot'),
+            ),
+            if (_image != null)
+              TextButton(onPressed: _busy ? null : () => setState(() => _image = null), child: const Text('Remove')),
+          ]),
+          if (_image != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(_image!.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.inkSoft)),
+            ),
           const SizedBox(height: 12),
           FormError(_error),
           FilledButton(

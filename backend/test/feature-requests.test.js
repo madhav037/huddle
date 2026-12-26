@@ -20,7 +20,7 @@ test('feature requests: create, list, permissions, pushes', async () => {
 
     const c = await api('POST', '/feature-requests', { token: asker.token, body: { title: 'Dark mode', details: 'please' } });
     assert.equal(c.status, 200);
-    assert.deepEqual(Object.keys(c.body).sort(), ['admin_note', 'build_mode', 'created_at', 'details', 'id', 'pr_url', 'released_in', 'status', 'title', 'transcript', 'updated_at', 'user_id', 'voice_url']);
+    assert.deepEqual(Object.keys(c.body).sort(), ['admin_note', 'build_mode', 'created_at', 'details', 'id', 'image_url', 'pr_url', 'released_in', 'status', 'title', 'transcript', 'updated_at', 'user_id', 'voice_url']);
     assert.equal(c.body.status, 'new');
     assert.equal(c.body.user_id, asker.id);
     await push.idle();

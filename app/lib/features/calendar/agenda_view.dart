@@ -59,7 +59,7 @@ class _AgendaViewState extends State<AgendaView> {
               FaceStack(free, size: 24, max: 5),
               const SizedBox(width: 6),
               Text('${free.length} free',
-                  style: const TextStyle(color: freeGreenText, fontWeight: FontWeight.w800, fontSize: 13)),
+                  style: TextStyle(color: freeGreenText, fontWeight: FontWeight.w800, fontSize: 13)),
             ]),
           ),
         ),

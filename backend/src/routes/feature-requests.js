@@ -10,7 +10,7 @@ export const routes = Router();
 export const hookRoutes = Router(); // called by GitHub Actions with BUILD_HOOK_SECRET, no user login
 
 const COLS =
-  'id, user_id, title, details, voice_url, transcript, status, build_mode, admin_note, pr_url, released_in, created_at, updated_at';
+  'id, user_id, title, details, voice_url, image_url, transcript, status, build_mode, admin_note, pr_url, released_in, created_at, updated_at';
 // approved -> building -> ready (merged, waits for the next release) -> done. The hooks below move it along.
 const STATUSES = ['new', 'approved', 'building', 'ready', 'planned', 'doing', 'done', 'declined'];
 const STATUS_TEXT = {
@@ -56,9 +56,11 @@ routes.post('/feature-requests', async (req, res) => {
   // Only our own Cloudinary uploads, so a request can't point Claude's runner at any other site.
   const cloud = process.env.CLOUDINARY_CLOUD_NAME;
   if (voiceUrl && (!cloud || !voiceUrl.startsWith(`https://res.cloudinary.com/${cloud}/`))) fail(400, 'voice_url must be an uploaded voice note');
+  const imageUrl = has(req.body, 'image_url') ? v.text(req.body.image_url, 'image_url', { max: 400, nullable: true }) : null;
+  if (imageUrl && (!cloud || !imageUrl.startsWith(`https://res.cloudinary.com/${cloud}/image/`))) fail(400, 'image_url must be an uploaded image');
   const { rows } = await query(
-    `INSERT INTO feature_requests (user_id, title, details, voice_url) VALUES ($1, $2, $3, $4) RETURNING ${COLS}`,
-    [req.user.id, title, details, voiceUrl]
+    `INSERT INTO feature_requests (user_id, title, details, voice_url, image_url) VALUES ($1, $2, $3, $4, $5) RETURNING ${COLS}`,
+    [req.user.id, title, details, voiceUrl, imageUrl]
   );
   if (voiceUrl) {
     // Whisper on GitHub Actions writes the transcript back through the hook below; best effort.

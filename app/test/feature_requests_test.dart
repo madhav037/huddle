@@ -42,6 +42,13 @@ void main() {
     expect(progressLine(r('done')), isNull);
   });
 
+  test('image url is optional on a request', () {
+    Map<String, dynamic> j(String? img) =>
+        {'id': 1, 'user_id': 2, 'title': 'Bug', 'image_url': img, 'created_at': '2026-12-25T10:00:00.000Z'};
+    expect(FeatureRequest.fromJson(j(null)).imageUrl, isNull);
+    expect(FeatureRequest.fromJson(j('https://res.cloudinary.com/x/image/upload/a.jpg')).imageUrl, contains('a.jpg'));
+  });
+
   test('changelog parses GitHub releases', () {
     final notes = parseReleases([
       {'name': 'ETP 0.1.30', 'published_at': '2026-12-26T10:00:00Z', 'body': '- Fixes\n\n**New, thanks to the crew:**\n- Polls, requested by Ravi'},

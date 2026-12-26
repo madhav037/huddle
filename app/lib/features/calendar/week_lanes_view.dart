@@ -107,7 +107,7 @@ class WeekLanesPage extends StatelessWidget {
                     // Ink on the light shades, white on the darkest.
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: busyShades[level], borderRadius: BorderRadius.circular(8)),
+                      decoration: BoxDecoration(color: busyShade(level), borderRadius: BorderRadius.circular(8)),
                       child: Text('$free free',
                           maxLines: 1,
                           style: TextStyle(

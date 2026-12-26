@@ -229,7 +229,12 @@ String dayHeading(DateTime day) {
 /// Day tile colours, light (everyone free) -> dark (most busy); see busyLevel.
 /// Ink text on 0-2, white on 3 (8:1).
 const busyShades = [Color(0xFFEDE5D6), Color(0xFFF3C8B6), Color(0xFFE08A6E), Color(0xFFB5432C)];
-const freeGreenText = Color(0xFF2F6E48); // "8 of 10 free" on white: 6:1, the tile green is only 4:1
+const _busyShadesDark = [Color(0xFF2E2A24), Color(0xFF5A3A2E), Color(0xFF8E4A38), Color(0xFFB5432C)];
+
+/// Tile shade for a busy level that follows the dark theme (ink text stays readable on 0-2).
+Color busyShade(int level) => (Palette.dark ? _busyShadesDark : busyShades)[level];
+List<Color> get currentBusyShades => Palette.dark ? _busyShadesDark : busyShades;
+Color get freeGreenText => Palette.dark ? const Color(0xFF6FCF97) : const Color(0xFF2F6E48); // "8 of 10 free" on white: 6:1, the tile green is only 4:1
 
 /// Overlapping avatars, "+N" past [max].
 class FaceStack extends StatelessWidget {
