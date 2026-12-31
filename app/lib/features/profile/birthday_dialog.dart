@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../core/theme.dart';
 
 /// Digits only, shown as DD/MM/YYYY: a slash appears by itself after the day and the month.
+/// A separator after a single-digit day or month pads it with a zero.
 /// Backspacing over a slash removes the digit before it, so deleting never gets stuck.
 class DateSlashFormatter extends TextInputFormatter {
   static final _nonDigit = RegExp(r'\D');
@@ -15,6 +16,11 @@ class DateSlashFormatter extends TextInputFormatter {
     final deleting = newValue.text.length < oldValue.text.length;
     if (deleting && digits.isNotEmpty && digits == oldValue.text.replaceAll(_nonDigit, '')) {
       digits = digits.substring(0, digits.length - 1);
+    }
+    // "9/" or "09/7-" : a separator typed after a lone digit pads it, so 9/7/2005 works too.
+    final sep = newValue.text.isNotEmpty && RegExp(r'[/.\- ]$').hasMatch(newValue.text);
+    if (!deleting && sep && (digits.length == 1 || digits.length == 3)) {
+      digits = '${digits.substring(0, digits.length - 1)}0${digits[digits.length - 1]}';
     }
     if (digits.length > 8) digits = digits.substring(0, 8);
     final b = StringBuffer();

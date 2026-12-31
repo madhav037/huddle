@@ -23,6 +23,13 @@ void main() {
     expect(type('09/07/2001'), '09/07/2001'); // typed slashes are fine too
   });
 
+  test('a separator after a single digit pads it with a zero', () {
+    expect(type('9/'), '09/');
+    expect(type('9/7/2005'), '09/07/2005');
+    expect(type('9-7-2005'), '09/07/2005');
+    expect(type('09/7.2005'), '09/07/2005');
+  });
+
   test('backspace never gets stuck on a slash', () {
     expect(backspace('09/'), '0');
     expect(backspace('09/07/'), '09/0');
