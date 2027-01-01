@@ -68,6 +68,12 @@ class PushService {
     Future(init); // runs after logout has cleared the user
   }
 
+  /// After a password change the server forgets this phone; add it back.
+  static Future<void> registerAgain() async {
+    final t = _token;
+    if (t != null) await _register(t);
+  }
+
   static Future<void> _register(String token) async {
     _token = token;
     if (Session.instance.user == null) return;

@@ -53,6 +53,15 @@ class Session extends ChangeNotifier {
     await refreshMembers();
   }
 
+  /// Changing the password signs out every other device; this one continues with a new token.
+  Future<void> changePassword(String current, String next) async {
+    final res = await Api.instance.post('/me/password', {'current_password': current, 'new_password': next});
+    final token = res['token'] as String?;
+    if (token == null) return; // server not updated yet: the old token still works
+    Api.instance.token = token;
+    await _storage.write(key: _tokenKey, value: token);
+  }
+
   Future<void> refresh() async {
     await _setUser(await Api.instance.get('/me') as Map<String, dynamic>);
     await refreshMembers();
@@ -78,7 +87,12 @@ class Session extends ChangeNotifier {
   /// Cleanup that needs the old token (unregister push, clear widget). Errors are ignored.
   final List<Future<void> Function()> beforeLogout = [];
 
-  Future<void> logout() async {
+  Future<void>? _loggingOut;
+
+  /// Runs once at a time: the cleanup below can itself get a 401, which asks to log out again.
+  Future<void> logout() => _loggingOut ??= _logout().whenComplete(() => _loggingOut = null);
+
+  Future<void> _logout() async {
     for (final hook in beforeLogout) {
       try {
         await hook();

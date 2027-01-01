@@ -52,6 +52,7 @@ dependencies:
   url_launcher: ^6.3.3
   record: ^6.0.0
   path_provider: ^2.1.5
+  geolocator: ^14.2.0
 
 dev_dependencies:
   flutter_test:

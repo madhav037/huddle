@@ -59,10 +59,15 @@ test('me: get, patch, validation, password change', async () => {
 
   assert.equal((await api('POST', '/me/password', { token: u.token, body: { current_password: 'wrong!', new_password: 'newpass1' } })).status, 400);
   assert.equal((await api('POST', '/me/password', { token: u.token, body: { current_password: 'secret1', new_password: '123' } })).status, 400);
-  assert.deepEqual((await api('POST', '/me/password', { token: u.token, body: { current_password: 'secret1', new_password: 'newpass1' } })).body, { ok: true });
+  const changed = (await api('POST', '/me/password', { token: u.token, body: { current_password: 'secret1', new_password: 'newpass1' } })).body;
+  assert.equal(changed.ok, true);
+  assert.equal((await api('GET', '/me', { token: u.token })).status, 401, 'the old token is signed out');
+  const again = await api('GET', '/me', { token: changed.token });
+  assert.equal(again.status, 200, 'the device that changed it stays signed in');
+  assert.equal(again.body.token_version, undefined);
   assert.ok(await login(u.username, 'newpass1'));
   // Passwords are not trimmed anywhere.
-  assert.equal((await api('POST', '/me/password', { token: u.token, body: { current_password: 'newpass1', new_password: ' spaced ' } })).status, 200);
+  assert.equal((await api('POST', '/me/password', { token: changed.token, body: { current_password: 'newpass1', new_password: ' spaced ' } })).status, 200);
   assert.ok(await login(u.username, ' spaced '));
   assert.equal((await api('POST', '/auth/login', { body: { username: u.username, password: 'spaced' } })).status, 401);
 });

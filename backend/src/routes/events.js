@@ -68,7 +68,12 @@ async function setLists(db, ownerId, eventId, listIds) {
 // Replaces the attendee set, keeping existing RSVPs. Returns the newly added user ids.
 async function setAttendees(db, ownerId, eventId, attendeeIds) {
   const ids = attendeeIds.filter((id) => id !== ownerId);
-  const { rows } = await db.query('SELECT id FROM users WHERE id = ANY($1) AND active', [ids]);
+  // Someone deactivated since they were added may stay; they just can't be newly added.
+  const { rows } = await db.query(
+    `SELECT id FROM users WHERE id = ANY($1)
+       AND (active OR id IN (SELECT user_id FROM event_attendees WHERE event_id = $2))`,
+    [ids, eventId]
+  );
   if (rows.length !== ids.length) fail(400, 'attendee_ids contains an unknown user');
   await db.query('DELETE FROM event_attendees WHERE event_id = $1 AND NOT (user_id = ANY($2::int[]))', [eventId, ids]);
   const added = await db.query(
@@ -87,6 +92,39 @@ function inviteNotify(user, event, newIds) {
 async function participantNotify(user, eventId, title, body, rsvps) {
   const ids = await eventParticipants(eventId, rsvps);
   notify(ids.filter((id) => id !== user.id), title, body, { event_id: String(eventId) });
+}
+
+const whenText = (e) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: appTz(), weekday: 'short', day: 'numeric', month: 'short',
+    ...(e.all_day ? {} : { hour: 'numeric', minute: '2-digit', hour12: true }),
+  }).format(e.starts_at);
+
+// Nobody needs a push about a plan that is already over.
+const isOver = (e, now = new Date()) =>
+  e.repeat_freq ? e.repeat_until !== null && e.repeat_until < dayIn(appTz(), now) : e.ends_at < now;
+
+// Moving a plan that hasn't started to another day asks everyone who said going/maybe again.
+// Once it has started, answers stay: people who went must keep its photos and chat.
+async function resetRsvps(db, before, after) {
+  const tz = appTz();
+  if (!isPlan(after.kind) || before.starts_at <= new Date()) return false;
+  if (dayIn(tz, before.starts_at) === dayIn(tz, after.starts_at)) return false;
+  const { rowCount } = await db.query(
+    "UPDATE event_attendees SET rsvp = 'pending' WHERE event_id = $1 AND rsvp IN ('going', 'maybe')",
+    [after.id]
+  );
+  return rowCount > 0;
+}
+
+// Tells people already invited (new ones get the invite instead) that the time changed.
+async function movedNotify(user, before, after, added, askAgain) {
+  const startMoved = +before.starts_at !== +after.starts_at;
+  if (!isPlan(after.kind) || isOver(after) || (!startMoved && +before.ends_at === +after.ends_at)) return;
+  const ids = (await eventParticipants(after.id)).filter((id) => id !== user.id && !added.includes(id));
+  const what = startMoved ? `moved ${after.title} to ${whenText(after)}` : `changed when ${after.title} ends`;
+  notify(ids, `${after.kind === 'trip' ? 'Trip' : 'Plan'} changed`,
+    `${user.display_name} ${what}${askAgain ? '. Can you still make it?' : ''}`, { event_id: String(after.id) });
 }
 
 // Owner-only actions: 404 if the viewer can't see the event, 403 if they can but don't own it.
@@ -141,7 +179,7 @@ routes.patch('/events/:id', async (req, res) => {
   const id = v.idParam(req.params.id);
   await ownedEvent(req.user, id);
   const { f, listIds, attendeeIds } = parseEvent(req.body, true);
-  const { event, added } = await tx(async (db) => {
+  const { cur, event, added, askAgain } = await tx(async (db) => {
     const cur = (
       await db.query('SELECT starts_at, ends_at, source, repeat_freq, repeat_until FROM events WHERE id = $1 FOR UPDATE', [id])
     ).rows[0];
@@ -149,21 +187,28 @@ routes.patch('/events/:id', async (req, res) => {
     const cols = Object.keys(f);
     const { rows } = await db.query(
       `UPDATE events SET ${cols.map((c, i) => `${c} = $${i + 2}, `).join('')}updated_at = now()
-       WHERE id = $1 RETURNING id, kind, title`,
+       WHERE id = $1 RETURNING id, kind, title, starts_at, ends_at, all_day, repeat_freq, repeat_until`,
       [id, ...Object.values(f)]
     );
     if (listIds) await setLists(db, req.user.id, id, listIds);
     const added = attendeeIds ? await setAttendees(db, req.user.id, id, attendeeIds) : [];
-    return { event: rows[0], added };
+    return { cur, event: rows[0], added, askAgain: await resetRsvps(db, cur, rows[0]) };
   });
   inviteNotify(req.user, event, added);
+  await movedNotify(req.user, cur, event, added, askAgain);
   res.json(await loadDetail(req.user.id, id));
 });
 
 routes.delete('/events/:id', async (req, res) => {
   const id = v.idParam(req.params.id);
   await ownedEvent(req.user, id);
-  await query('DELETE FROM events WHERE id = $1', [id]);
+  const people = await eventParticipants(id); // before the delete takes the attendee rows with it
+  const { rows } = await query('DELETE FROM events WHERE id = $1 RETURNING kind, title, ends_at, repeat_freq, repeat_until', [id]);
+  const e = rows[0];
+  if (e && isPlan(e.kind) && !isOver(e)) {
+    notify(people.filter((p) => p !== req.user.id), `${e.kind === 'trip' ? 'Trip' : 'Plan'} cancelled`,
+      `${req.user.display_name} cancelled ${e.title}`);
+  }
   res.json({ ok: true });
 });
 

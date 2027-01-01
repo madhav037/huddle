@@ -24,8 +24,9 @@ export const canSee = (e, v) => visibleVia(e, v, "pa.rsvp <> 'declined'");
 export const canSeeMedia = (e, v) => visibleVia(e, v, "pa.rsvp = 'going'");
 
 // Media without an event is visible to all members; with one, only to viewers who may see its media.
+// If its event was deleted, only the uploader keeps it (the event may have been secret).
 export const mediaVisible = (m, v) =>
-  `(${m}.event_id IS NULL OR EXISTS (SELECT 1 FROM events pe WHERE pe.id = ${m}.event_id AND ${canSeeMedia('pe', v)}))`;
+  `((${m}.event_id IS NULL AND (NOT ${m}.uploader_only OR ${m}.user_id = ${v})) OR EXISTS (SELECT 1 FROM events pe WHERE pe.id = ${m}.event_id AND ${canSeeMedia('pe', v)}))`;
 
 export const MEDIA_COLS =
   'm.id, m.user_id, m.day, m.event_id, m.kind, m.url, m.thumb_url, m.caption, m.width, m.height, m.duration, m.created_at';

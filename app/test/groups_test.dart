@@ -77,4 +77,13 @@ void main() {
     expect(keepPickable({2, 3, 1, 99}, all), {2, 3});
     expect(keepPickable({99}, null), {99});
   });
+
+  test('deactivated people already picked can still be shown and removed', () {
+    const crew = [
+      User(id: 1, username: 'me', displayName: 'Me', color: '#000000'),
+      User(id: 2, username: 'maya_k', displayName: 'Maya', color: '#000000'),
+    ];
+    expect(formerMembers({2, 9, 7, 1}, crew, 1), [7, 9]);
+    expect(formerMembers({2, 9}, const [], 1), isEmpty, reason: 'crew not loaded yet');
+  });
 }

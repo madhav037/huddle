@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { kickScheduler } from './messages.js';
-import { query } from '../db.js';
+import { query, tx } from '../db.js';
 import {
   USER_COLS, meUser, publicUser, adminUser, hashPassword, checkPassword, signToken, requireAuth, requireAdmin,
 } from '../users.js';
@@ -59,8 +59,9 @@ routes.post('/me/password', async (req, res) => {
   const next = v.password(req.body.new_password, 'new_password');
   const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
   if (!(await checkPassword(current, rows[0].password_hash))) fail(400, 'current password is wrong');
-  await query('UPDATE users SET password_hash = $1 WHERE id = $2', [await hashPassword(next), req.user.id]);
-  res.json({ ok: true });
+  // Signs out every other device; this one carries on with the new token.
+  const user = await updateUser(req.user.id, { password_hash: await hashPassword(next) });
+  res.json({ ok: true, token: signToken(user) });
 });
 
 routes.get('/users', async (req, res) => {
@@ -113,12 +114,18 @@ function rawPassword(value, name) {
   return value;
 }
 
+// A new password also ends all of the user's sessions and stops pushes to their phones.
 async function updateUser(id, set) {
   const cols = Object.keys(set);
+  const newPassword = has(set, 'password_hash');
   const sql = cols.length
-    ? `UPDATE users SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING ${USER_COLS}`
+    ? `UPDATE users SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')}${newPassword ? ', token_version = token_version + 1' : ''}
+       WHERE id = $1 RETURNING ${USER_COLS}`
     : `SELECT ${USER_COLS} FROM users WHERE id = $1`;
-  const { rows } = await query(sql, [id, ...Object.values(set)]);
-  if (!rows[0]) fail(404, 'not found');
-  return rows[0];
+  return tx(async (db) => {
+    const { rows } = await db.query(sql, [id, ...Object.values(set)]);
+    if (!rows[0]) fail(404, 'not found');
+    if (newPassword) await db.query('DELETE FROM devices WHERE user_id = $1', [id]);
+    return rows[0];
+  });
 }

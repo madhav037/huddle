@@ -39,7 +39,12 @@ async function ownedList(db, viewerId, id) {
 // New people are invited (pending) in shared groups, added directly in secret ones. Returns new ids.
 async function setMembers(db, list, memberIds, secret) {
   const ids = memberIds.filter((id) => id !== list.owner_id);
-  const { rows } = await db.query('SELECT id FROM users WHERE id = ANY($1) AND active', [ids]);
+  // Someone deactivated since they were added may stay; they just can't be newly added.
+  const { rows } = await db.query(
+    `SELECT id FROM users WHERE id = ANY($1)
+       AND (active OR id IN (SELECT user_id FROM list_members WHERE list_id = $2))`,
+    [ids, list.id]
+  );
   if (rows.length !== ids.length) fail(400, 'member_ids contains an unknown user');
   await db.query('DELETE FROM list_members WHERE list_id = $1 AND NOT (user_id = ANY($2::int[]))', [list.id, ids]);
   const added = await db.query(
