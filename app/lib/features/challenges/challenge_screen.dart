@@ -207,7 +207,8 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
             _SpotCheckIn(
               spot: spot,
               started: started,
-              wentToday: wentToday,
+              // A day marked while the check was off can still be verified today.
+              wentToday: wentToday && !d.unverifiedDaysOf(me).contains(dayKey(today)),
               busy: _busy,
               today: today,
               onCheckIn: _checkInHere,
@@ -237,7 +238,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
               ),
             ),
           const SizedBox(height: 18),
-          for (final id in c.participants) _PersonProgress(c, id, d.daysOf(id), today, c.locationCheck ? d.spotOf(id) : null),
+          for (final id in c.participants) _PersonProgress(c, id, d.daysOf(id), today, c.locationCheck ? d.spotOf(id) : null, d.unverifiedDaysOf(id)),
           if (c.pendingIds.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -355,7 +356,8 @@ class _PersonProgress extends StatelessWidget {
   final Set<String> days;
   final DateTime today;
   final Spot? spot;
-  const _PersonProgress(this.c, this.userId, this.days, this.today, this.spot);
+  final Set<String> unverified;
+  const _PersonProgress(this.c, this.userId, this.days, this.today, this.spot, this.unverified);
 
   @override
   Widget build(BuildContext context) {
@@ -383,6 +385,8 @@ class _PersonProgress extends StatelessWidget {
           Text('${p.total} day${p.total == 1 ? '' : 's'}'),
           Text('${p.weeksHit}/${p.weeksTotal} weeks on target'),
           if (p.streak > 1) Text('${p.streak}-week streak', style: const TextStyle(fontWeight: FontWeight.w700)),
+          if (unverified.isNotEmpty)
+            Text('${unverified.length} not location-checked (faded)', style: TextStyle(color: Palette.inkSoft)),
         ]),
         const SizedBox(height: 8),
         SingleChildScrollView(
@@ -411,7 +415,7 @@ class _PersonProgress extends StatelessWidget {
       height: 15,
       margin: const EdgeInsets.all(1.5),
       decoration: BoxDecoration(
-        color: went ? color : (inPeriod ? Palette.paperDeep : Colors.transparent),
+        color: went ? (unverified.contains(dayKey(d)) ? color.withValues(alpha: 0.35) : color) : (inPeriod ? Palette.paperDeep : Colors.transparent),
         borderRadius: BorderRadius.circular(3),
         border: inPeriod ? Border.all(color: went ? Palette.ink : (missed ? Palette.line : Palette.ink.withValues(alpha: 0.35)), width: went ? 1.2 : 1) : null,
       ),

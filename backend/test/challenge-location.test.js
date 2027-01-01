@@ -55,7 +55,7 @@ test('location-checked challenge: check in only at your own spot, only today', a
     await fails(go(ana, 'checkins', { ...GYM, mocked: undefined }), /mocked/);
     await fails(go(ana, 'checkins', { ...GYM, day: shift(t, -1) }), /only check in for today/);
     await fails(go(owner, 'checkins', GYM), /save your spot first/, "someone else's spot is no use");
-    assert.deepEqual((await go(ana, 'checkins', north(110))).body, { user_id: ana.id, day: t, minutes: null });
+    assert.deepEqual((await go(ana, 'checkins', north(110))).body, { user_id: ana.id, day: t, minutes: null, verified: true });
 
     // Moving the spot: others are told, and it counts from tomorrow.
     assert.equal((await go(ana, 'spot', { name: 'Home', ...north(9000) })).body.active_from, shift(t, 1));
@@ -69,9 +69,19 @@ test('location-checked challenge: check in only at your own spot, only today', a
     await api('PATCH', `/challenges/${c.id}`, { token: owner.token, body: { member_ids: [ana.id, stranger.id] } });
     assert.deepEqual((await spots(owner)).map((s) => s.name), ['Home'], 'inviting someone keeps spots');
     assert.deepEqual(await spots(stranger), [], 'a pending invitee sees no spots');
-    await go(ana, 'leave');
-    assert.deepEqual(await spots(owner), [], 'leaving removes your spot');
+    // Days marked while the check is off are unverified; a verified day stays verified.
+    const check = (on) => api('PATCH', `/challenges/${c.id}`, { token: owner.token, body: { location_check: on } });
+    await check(false);
+    assert.equal((await go(ana, 'checkins', { day: shift(t, -1), verified: true })).body.verified, false, 'the phone cannot claim it');
+    assert.equal((await go(ana, 'checkins', { minutes: 30 })).body.verified, true);
+    assert.equal((await go(owner, 'checkins', {})).body.verified, false);
+    await check(true);
     await go(owner, 'spot', { name: 'Mine', ...GYM });
+    assert.equal((await go(owner, 'checkins', GYM)).body.verified, true, 'checking in at the spot verifies the day');
+    const seen = (await api('GET', `/challenges/${c.id}`, { token: owner.token })).body.checkins;
+    assert.deepEqual(seen.filter((k) => k.user_id === ana.id).map((k) => [k.day, k.verified]), [[shift(t, -1), false], [t, true]]);
+    await go(ana, 'leave');
+    assert.deepEqual((await spots(owner)).map((s) => s.name), ['Mine'], 'leaving removes your spot');
     await api('PATCH', `/challenges/${c.id}`, { token: owner.token, body: { member_ids: [] } });
     assert.deepEqual((await spots(owner)).map((s) => s.name), ['Mine']);
   } finally {

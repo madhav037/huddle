@@ -64,9 +64,15 @@ class Checkin {
   final int userId;
   final String day;
   final int? minutes;
-  const Checkin({required this.userId, required this.day, this.minutes});
+  final bool verified; // passed the location check
+  const Checkin({required this.userId, required this.day, this.minutes, this.verified = false});
   factory Checkin.fromJson(Map<String, dynamic> j) =>
-      Checkin(userId: j['user_id'] as int, day: j['day'] as String, minutes: j['minutes'] as int?);
+      Checkin(
+        userId: j['user_id'] as int,
+        day: j['day'] as String,
+        minutes: j['minutes'] as int?,
+        verified: j['verified'] as bool? ?? false,
+      );
 }
 
 class ChallengePhoto {
@@ -116,6 +122,12 @@ class ChallengeDetail {
         (j['photos'] as List).map((e) => ChallengePhoto.fromJson(e as Map<String, dynamic>)).toList(),
         (j['spots'] as List? ?? const []).map((e) => Spot.fromJson(e as Map<String, dynamic>)).toList(),
       );
+
+  /// Days that count but weren't location-checked. Empty in a challenge that never used the check.
+  Set<String> unverifiedDaysOf(int userId) {
+    if (!challenge.locationCheck && !checkins.any((k) => k.verified)) return const {};
+    return {for (final k in checkins) if (k.userId == userId && !k.verified) k.day};
+  }
 
   Spot? spotOf(int userId) => spots.where((s) => s.userId == userId).firstOrNull;
 

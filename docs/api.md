@@ -208,8 +208,9 @@ touches events or groups. Days are in the calendar timezone (`APP_TZ`).
 `DELETE /challenges/:id` (owner) → `{ok:true}`
 `POST /challenges/:id/accept` (pending invitee) → `Challenge`; pushes the owner.
 `POST /challenges/:id/decline` | `/leave` (not the owner) → `{ok:true}`; leaving also removes my check-ins and photos.
-`GET /challenges/:id` → `Challenge & {checkins: [{user_id, day, minutes|null}], photos: [{id, user_id, url, thumb_url|null, caption|null, created_at}], spots: [{user_id, name, lat, lng, active_from}]}`
-`POST /challenges/:id/checkins` `{day?, minutes?}` (owner/accepted) → `{user_id, day, minutes}`
+`GET /challenges/:id` → `Challenge & {checkins: [{user_id, day, minutes|null, verified}], photos: [{id, user_id, url, thumb_url|null, caption|null, created_at}], spots: [{user_id, name, lat, lng, active_from}]}`
+`POST /challenges/:id/checkins` `{day?, minutes?}` (owner/accepted) → `{user_id, day, minutes, verified}`
+  `verified` = it passed the location check. Set by the server; once true it stays true for that day.
   `day` defaults to today; not in the future, within start..end. Same day again just updates minutes.
   With `location_check` on: today only, and `{lat, lng, accuracy, mocked}` is required. Must be within
   100 m (plus `accuracy`, at most 100 m) of my saved spot. The position is compared, never stored.
