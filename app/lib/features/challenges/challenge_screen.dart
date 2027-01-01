@@ -1,0 +1,332 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/api.dart';
+import '../../core/session.dart';
+import '../../core/theme.dart';
+import '../calendar/calendar_math.dart';
+import '../friends/common.dart' hide onColor;
+import '../media/upload.dart';
+import 'challenge_model.dart';
+import 'challenges_screen.dart';
+
+const _amber = Color(0xFFF2A541); // same amber as the + button and widget
+
+class ChallengeScreen extends StatefulWidget {
+  final int id;
+  const ChallengeScreen(this.id, {super.key});
+  @override
+  State<ChallengeScreen> createState() => _ChallengeScreenState();
+}
+
+class _ChallengeScreenState extends State<ChallengeScreen> {
+  late Future<ChallengeDetail> _future = _load();
+  bool _busy = false;
+
+  Future<ChallengeDetail> _load() async =>
+      ChallengeDetail.fromJson(await Api.instance.get('/challenges/${widget.id}') as Map<String, dynamic>);
+
+  void _reload() => setState(() => _future = _load());
+
+  Future<void> _run(Future<void> Function() action, {bool pop = false}) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+      bumpChallenges();
+      if (!mounted) return;
+      pop ? Navigator.pop(context) : _reload();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkIn(DateTime day, {int? minutes}) => _run(() async {
+        await Api.instance.post('/challenges/${widget.id}/checkins', {'day': dayKey(day), 'minutes': ?minutes});
+      });
+
+  Future<void> _pickPastDay(Challenge c) async {
+    final today = dateOnly(DateTime.now());
+    final last = c.end.isBefore(today) ? c.end : today;
+    final d = await showDatePicker(context: context, initialDate: last, firstDate: c.start, lastDate: last);
+    if (d != null) await _checkIn(d);
+  }
+
+  Future<void> _addPhoto() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 2000);
+    if (file == null) return;
+    await _run(() async {
+      final cloud = await uploadToCloudinary(file, 'image');
+      final url = cloud['secure_url'] as String;
+      await Api.instance.post('/challenges/${widget.id}/photos',
+          {'url': url, 'thumb_url': thumbFor(url, 'photo'), 'public_id': cloud['public_id']});
+    });
+  }
+
+  Future<void> _confirm(String title, String body, String yes, Future<void> Function() action, {bool pop = false}) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(yes)),
+        ],
+      ),
+    );
+    if (ok == true) await _run(action, pop: pop);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder(
+      future: _future,
+      builder: (context, snap) {
+        final d = snap.data;
+        return Scaffold(
+          appBar: AppBar(title: Text(d?.challenge.title ?? 'Challenge', overflow: TextOverflow.ellipsis), actions: [
+            if (d != null && d.challenge.isOwner)
+              IconButton(
+                tooltip: 'Edit',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () async {
+                  if (await showChallengeEditor(context, d.challenge) == true) _reload();
+                },
+              ),
+            if (d != null && !d.challenge.pending)
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  final c = d.challenge;
+                  if (v == 'delete') {
+                    _confirm('Delete challenge?', 'It is removed for everyone, with all check-ins and photos.', 'Delete',
+                        () => Api.instance.delete('/challenges/${c.id}'), pop: true);
+                  } else {
+                    _confirm('Leave challenge?', 'Your check-ins and photos are removed.', 'Leave',
+                        () => Api.instance.post('/challenges/${c.id}/leave'), pop: true);
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (d.challenge.isOwner) const PopupMenuItem(value: 'delete', child: Text('Delete challenge'))
+                  else const PopupMenuItem(value: 'leave', child: Text('Leave challenge')),
+                ],
+              ),
+          ]),
+          body: snap.connectionState != ConnectionState.done
+              ? const Center(child: Waiting())
+              : snap.hasError
+                  ? Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text(snap.error is ApiException ? (snap.error as ApiException).message : "This didn't load.",
+                            style: TextStyle(color: Palette.inkSoft)),
+                        TextButton(onPressed: _reload, child: const Text('Try again')),
+                      ]),
+                    )
+                  : _body(d!),
+        );
+      },
+    );
+  }
+
+  Widget _body(ChallengeDetail d) {
+    final c = d.challenge;
+    final today = dateOnly(DateTime.now());
+    final me = Session.instance.user?.id ?? -1;
+    final over = challengeOver(c, today);
+    final started = !c.start.isAfter(today);
+    final wentToday = d.daysOf(me).contains(dayKey(today));
+    final won = winners(d, today);
+    final f = DateFormat('d MMM yyyy');
+    return RefreshIndicator(
+      color: Palette.ink,
+      onRefresh: () async {
+        _reload();
+        await _future.catchError((_) => d);
+      },
+      child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
+        Text('${c.emoji ?? '🎯'}  ${c.title}', style: HuddleTheme.display(28)),
+        const SizedBox(height: 4),
+        Text(
+          [
+            '${c.goalPerWeek} day${c.goalPerWeek == 1 ? '' : 's'} a week',
+            '${f.format(c.start)} – ${f.format(c.end)}',
+            if (c.place != null) c.place!,
+          ].join(' · '),
+          style: TextStyle(color: Palette.inkSoft, fontSize: 15),
+        ),
+        if (c.reward != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _amber,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.fromBorderSide(inkSide),
+            ),
+            child: Row(children: [
+              Icon(Icons.emoji_events_rounded, color: onColor(_amber)),
+              const SizedBox(width: 10),
+              Expanded(child: Text(c.reward!, style: TextStyle(color: onColor(_amber), fontWeight: FontWeight.w700))),
+            ]),
+          ),
+        ],
+        if (over) ...[
+          const SizedBox(height: 12),
+          Text(
+            won.isEmpty
+                ? 'Finished. Nobody hit the goal every week.'
+                : 'Finished. ${won.map(Session.instance.nameOf).join(', ')} hit the goal every week.',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+          ),
+        ],
+        const SizedBox(height: 18),
+        if (c.pending)
+          const EmptyNote('You are invited', 'Join from the Challenges list to see check-ins and photos.')
+        else ...[
+          if (!over && started)
+            Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : () => _checkIn(today),
+                  icon: Icon(wentToday ? Icons.check_circle_rounded : Icons.fitness_center_rounded),
+                  label: Text(wentToday ? 'Checked in today' : (c.place != null ? "I'm at ${c.place}" : 'I did it today')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(onPressed: _busy ? null : () => _pickPastDay(c), child: const Text('Other day')),
+            ])
+          else if (!over)
+            Text('Starts ${f.format(c.start)}.', style: TextStyle(color: Palette.inkSoft)),
+          if (wentToday && !over)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _busy ? null : () => _confirm('Undo today?', 'Remove your check-in for today.', 'Undo',
+                    () => Api.instance.delete('/challenges/${c.id}/checkins/${dayKey(today)}')),
+                child: const Text('Undo today'),
+              ),
+            ),
+          const SizedBox(height: 18),
+          for (final id in c.participants) _PersonProgress(c, id, d.daysOf(id), today),
+          if (c.pendingIds.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Invited: ${c.pendingIds.map(Session.instance.nameOf).join(', ')}', style: TextStyle(color: Palette.inkSoft)),
+            ),
+          const SizedBox(height: 24),
+          Row(children: [
+            Expanded(child: Text('Photos', style: HuddleTheme.display(24))),
+            TextButton.icon(onPressed: _busy ? null : _addPhoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Add')),
+          ]),
+          Text('Only people in this challenge see them.', style: TextStyle(color: Palette.inkSoft)),
+          const SizedBox(height: 8),
+          if (d.photos.isEmpty)
+            const EmptyNote('No photos yet', 'Gym selfies welcome.')
+          else
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final p in d.photos) _PhotoTile(p, canDelete: p.userId == me || c.isOwner, onDelete: () {
+                _confirm('Delete photo?', 'It is removed for everyone in the challenge.', 'Delete',
+                    () => Api.instance.delete('/challenges/${c.id}/photos/${p.id}'));
+              }),
+            ]),
+        ],
+      ]),
+    );
+  }
+}
+
+class _PhotoTile extends StatelessWidget {
+  final ChallengePhoto p;
+  final bool canDelete;
+  final VoidCallback onDelete;
+  const _PhotoTile(this.p, {required this.canDelete, required this.onDelete});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Photo by ${Session.instance.nameOf(p.userId)}${p.caption == null ? '' : ', ${p.caption}'}',
+      child: InkWell(
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (_) => Dialog(child: InteractiveViewer(child: Image.network(p.url, errorBuilder: (_, _, _) => const Padding(padding: EdgeInsets.all(24), child: Text("Couldn't load the photo."))))),
+        ),
+        onLongPress: canDelete ? onDelete : null,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 104,
+            height: 104,
+            child: Image.network(p.thumbUrl ?? p.url, fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(color: Palette.paperDeep, child: const Icon(Icons.broken_image_outlined))),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One person's row: name, stats and a GitHub-style grid (a column per week, Monday at the top).
+class _PersonProgress extends StatelessWidget {
+  final Challenge c;
+  final int userId;
+  final Set<String> days;
+  final DateTime today;
+  const _PersonProgress(this.c, this.userId, this.days, this.today);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = progressOf(c, days, today);
+    final color = Session.instance.colorOf(userId);
+    final firstMon = mondayOf(c.start);
+    final weeks = mondayOf(c.end).difference(firstMon).inDays ~/ 7 + 1;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Avatar(Session.instance.memberById(userId), size: 30),
+          const SizedBox(width: 10),
+          Expanded(child: Text(Session.instance.nameOf(userId), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+        ]),
+        const SizedBox(height: 6),
+        Wrap(spacing: 14, children: [
+          Text('${p.total} day${p.total == 1 ? '' : 's'}'),
+          Text('${p.weeksHit}/${p.weeksTotal} weeks on target'),
+          if (p.streak > 1) Text('${p.streak}-week streak', style: const TextStyle(fontWeight: FontWeight.w700)),
+        ]),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Semantics(
+            label: '${Session.instance.nameOf(userId)}: ${p.total} check-ins',
+            excludeSemantics: true,
+            child: Row(children: [
+              for (var w = 0; w < weeks; w++)
+                Column(children: [
+                  for (var i = 0; i < 7; i++) _cell(addDays(firstMon, w * 7 + i), color),
+                ]),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _cell(DateTime d, Color color) {
+    final inPeriod = !d.isBefore(c.start) && !d.isAfter(c.end);
+    final went = days.contains(dayKey(d));
+    final missed = inPeriod && !went && d.isBefore(today);
+    return Container(
+      width: 15,
+      height: 15,
+      margin: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        color: went ? color : (inPeriod ? Palette.paperDeep : Colors.transparent),
+        borderRadius: BorderRadius.circular(3),
+        border: inPeriod ? Border.all(color: went ? Palette.ink : (missed ? Palette.line : Palette.ink.withValues(alpha: 0.35)), width: went ? 1.2 : 1) : null,
+      ),
+    );
+  }
+}

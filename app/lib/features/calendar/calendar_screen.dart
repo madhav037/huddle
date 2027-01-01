@@ -12,6 +12,8 @@ import '../profile/profile_screen.dart';
 import 'agenda_view.dart';
 import 'calendar_data.dart';
 import 'calendar_items.dart';
+import '../challenges/challenge_model.dart';
+import '../challenges/challenges_screen.dart';
 import 'holidays.dart';
 import 'calendar_math.dart';
 import 'day_view.dart';
@@ -68,6 +70,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
     _data.addListener(_rebuild);
     holidaysChanged.addListener(_rebuild);
     eventsChanged.addListener(_data.clear);
+    myChallengeDays.addListener(_rebuild);
+    challengesChanged.addListener(_loadChallengeDays);
+    _loadChallengeDays();
     // Session.restore leaves members empty if the server was asleep at start.
     if (Session.instance.members.isEmpty) Session.instance.refreshMembers().ignore();
     _restoreView();
@@ -78,8 +83,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
     _data.removeListener(_rebuild);
     holidaysChanged.removeListener(_rebuild);
     eventsChanged.removeListener(_data.clear);
+    myChallengeDays.removeListener(_rebuild);
+    challengesChanged.removeListener(_loadChallengeDays);
     _pager.dispose();
     super.dispose();
+  }
+
+  /// Quiet: challenges are extra, so a failure just leaves the calendar without them.
+  Future<void> _loadChallengeDays() async {
+    final today = dateOnly(DateTime.now());
+    try {
+      myChallengeDays.value = await loadChallengeDays(addDays(today, -400), addDays(today, 90));
+    } catch (_) {}
   }
 
   void _rebuild() {
@@ -278,7 +293,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final (from, to) = periodRange(_view, anchor);
     _data.ensure(from, to);
     final events = _data.eventsIn(from, to);
-    final spans = collectItems(events, _visible(), from, to, everyone: _only == null);
+    final spans = collectItems(events, _visible(), from, to,
+        everyone: _only == null,
+        checkIns: _only == null || _only == Session.instance.user?.id ? myChallengeDays.value : const []);
     final status = _status(from, to);
     Future<void> refresh() => _refresh(from, to);
     return switch (_view) {

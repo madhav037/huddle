@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../core/session.dart';
+import '../challenges/challenge_model.dart';
 import '../../core/theme.dart';
 import '../events/ui.dart';
 import 'calendar_data.dart';
@@ -37,7 +39,11 @@ class _AgendaViewState extends State<AgendaView> {
     final loading = data.loadingIn(_from, _to);
     final error = data.errorIn(_from, _to);
     final events = data.eventsIn(_from, _to);
-    final spans = collectItems(events, widget.visible, _from, _to, everyone: widget.everyone);
+    final spans = collectItems(events, widget.visible, _from, _to,
+        everyone: widget.everyone,
+        checkIns: widget.everyone || widget.visible.any((m) => m.id == Session.instance.user?.id)
+            ? myChallengeDays.value
+            : const []);
 
     // Flatten into heading + rows, only for days with something on.
     final rows = <Widget>[];

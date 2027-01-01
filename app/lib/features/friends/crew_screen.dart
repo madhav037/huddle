@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../challenges/challenges_screen.dart';
 import '../notify/notify_screen.dart';
 import '../requests/feature_requests_screen.dart';
 import 'admin_screen.dart';
@@ -90,7 +91,16 @@ class _CrewScreenState extends State<CrewScreen> {
                   },
                 ),
                 const _StatusCard(),
-                const SizedBox(height: 32),
+                const SizedBox(height: 20),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.local_fire_department_rounded),
+                  title: Text('Challenges', style: HuddleTheme.display(24)),
+                  subtitle: const Text('Gym streaks and goals with friends'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChallengesScreen())),
+                ),
+                const SizedBox(height: 12),
                 Text('Everyone', style: HuddleTheme.display(24)),
                 const SizedBox(height: 8),
                 if (members.isEmpty)

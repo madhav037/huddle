@@ -10,5 +10,6 @@ import './feature-builds.test.js';
 import './shared-groups.test.js';
 import './trip-privacy.test.js';
 import './messages.test.js';
+import './challenges.test.js';
 
 after(teardown);

@@ -1,0 +1,174 @@
+import 'package:flutter/foundation.dart';
+
+import '../calendar/calendar_math.dart';
+
+/// "YYYY-MM-DD" <-> local date-only DateTime.
+DateTime parseDay(String s) => DateTime.parse(s); // local midnight
+String dayKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+List<int> _ids(dynamic l) => (l as List).map((e) => e as int).toList();
+
+class Challenge {
+  final int id, ownerId, goalPerWeek;
+  final String title;
+  final String? emoji, place, reward;
+  final String startDay, endDay;
+  final List<int> memberIds, pendingIds;
+  final String myStatus; // owner | accepted | pending
+
+  const Challenge({
+    required this.id,
+    required this.ownerId,
+    required this.title,
+    this.emoji,
+    this.place,
+    this.reward,
+    required this.goalPerWeek,
+    required this.startDay,
+    required this.endDay,
+    this.memberIds = const [],
+    this.pendingIds = const [],
+    required this.myStatus,
+  });
+
+  factory Challenge.fromJson(Map<String, dynamic> j) => Challenge(
+        id: j['id'] as int,
+        ownerId: j['owner_id'] as int,
+        title: j['title'] as String,
+        emoji: j['emoji'] as String?,
+        place: j['place'] as String?,
+        reward: j['reward'] as String?,
+        goalPerWeek: j['goal_per_week'] as int,
+        startDay: j['start_day'] as String,
+        endDay: j['end_day'] as String,
+        memberIds: _ids(j['member_ids'] ?? []),
+        pendingIds: _ids(j['pending_ids'] ?? []),
+        myStatus: j['my_status'] as String,
+      );
+
+  bool get pending => myStatus == 'pending';
+  bool get isOwner => myStatus == 'owner';
+
+  /// Owner first, then accepted members.
+  List<int> get participants => [ownerId, ...memberIds];
+
+  DateTime get start => parseDay(startDay);
+  DateTime get end => parseDay(endDay);
+}
+
+class Checkin {
+  final int userId;
+  final String day;
+  final int? minutes;
+  const Checkin({required this.userId, required this.day, this.minutes});
+  factory Checkin.fromJson(Map<String, dynamic> j) =>
+      Checkin(userId: j['user_id'] as int, day: j['day'] as String, minutes: j['minutes'] as int?);
+}
+
+class ChallengePhoto {
+  final int id, userId;
+  final String url;
+  final String? thumbUrl, caption;
+  const ChallengePhoto({required this.id, required this.userId, required this.url, this.thumbUrl, this.caption});
+  factory ChallengePhoto.fromJson(Map<String, dynamic> j) => ChallengePhoto(
+        id: j['id'] as int,
+        userId: j['user_id'] as int,
+        url: j['url'] as String,
+        thumbUrl: j['thumb_url'] as String?,
+        caption: j['caption'] as String?,
+      );
+}
+
+class ChallengeDetail {
+  final Challenge challenge;
+  final List<Checkin> checkins;
+  final List<ChallengePhoto> photos;
+  const ChallengeDetail(this.challenge, this.checkins, this.photos);
+
+  factory ChallengeDetail.fromJson(Map<String, dynamic> j) => ChallengeDetail(
+        Challenge.fromJson(j),
+        (j['checkins'] as List).map((e) => Checkin.fromJson(e as Map<String, dynamic>)).toList(),
+        (j['photos'] as List).map((e) => ChallengePhoto.fromJson(e as Map<String, dynamic>)).toList(),
+      );
+
+  Set<String> daysOf(int userId) => {for (final k in checkins) if (k.userId == userId) k.day};
+}
+
+/// A check-in on the calendar ("Gym ✓"), from GET /challenges/days.
+class ChallengeDay {
+  final int challengeId;
+  final String title;
+  final String? emoji;
+  final DateTime day;
+  const ChallengeDay(this.challengeId, this.title, this.emoji, this.day);
+  factory ChallengeDay.fromJson(Map<String, dynamic> j) =>
+      ChallengeDay(j['challenge_id'] as int, j['title'] as String, j['emoji'] as String?, parseDay(j['day'] as String));
+}
+
+/// One Monday-to-Sunday week clipped to the challenge period.
+class WeekResult {
+  final DateTime monday;
+  final int possible; // days of this week inside the period
+  final int target; // min(goal, possible): a 2-day first week can't need 5
+  final int done;
+  const WeekResult(this.monday, this.possible, this.target, this.done);
+  bool get hit => done >= target;
+}
+
+DateTime mondayOf(DateTime d) => addDays(dateOnly(d), -(d.weekday - 1));
+
+/// Weeks of the challenge up to [today] (the current week included), with how many days [days] covers.
+List<WeekResult> weekResults(Challenge c, Set<String> days, DateTime today) {
+  final first = c.start, last = c.end;
+  final stop = today.isBefore(last) ? dateOnly(today) : last;
+  final out = <WeekResult>[];
+  for (var m = mondayOf(first); !m.isAfter(stop); m = addDays(m, 7)) {
+    final from = m.isBefore(first) ? first : m;
+    final wkEnd = addDays(m, 6);
+    final to = wkEnd.isAfter(last) ? last : wkEnd;
+    var possible = 0, done = 0;
+    for (var d = from; !d.isAfter(to); d = addDays(d, 1)) {
+      possible++;
+      if (days.contains(dayKey(d))) done++;
+    }
+    out.add(WeekResult(m, possible, possible < c.goalPerWeek ? possible : c.goalPerWeek, done));
+  }
+  return out;
+}
+
+class Progress {
+  final int total; // check-in days
+  final int weeksHit, weeksTotal;
+  final int streak; // consecutive weeks hit, counting back; the running week only counts once hit
+  const Progress(this.total, this.weeksHit, this.weeksTotal, this.streak);
+
+  /// Met the goal in every week so far.
+  bool get perfect => weeksTotal > 0 && weeksHit == weeksTotal;
+}
+
+Progress progressOf(Challenge c, Set<String> days, DateTime today) {
+  final weeks = weekResults(c, days, today);
+  final t = dateOnly(today);
+  // The running week is still open: it only counts once hit, so it never breaks the streak early.
+  final closed = [for (final w in weeks) if (w.hit || addDays(w.monday, 6).isBefore(t) || t.isAfter(c.end)) w];
+  var streak = 0;
+  for (final w in closed.reversed) {
+    if (!w.hit) break;
+    streak++;
+  }
+  final inPeriod = days.where((d) => d.compareTo(c.startDay) >= 0 && d.compareTo(c.endDay) <= 0).length;
+  return Progress(inPeriod, closed.where((w) => w.hit).length, closed.length, streak);
+}
+
+bool challengeOver(Challenge c, DateTime today) => dateOnly(today).isAfter(c.end);
+
+/// Participants who hit the goal every week, once the challenge is over. Empty while running.
+List<int> winners(ChallengeDetail d, DateTime today) {
+  final c = d.challenge;
+  if (!challengeOver(c, today)) return const [];
+  return [for (final id in c.participants) if (progressOf(c, d.daysOf(id), today).perfect) id];
+}
+
+/// My check-ins around today, shown on the calendar. Loaded by the calendar screen.
+final myChallengeDays = ValueNotifier<List<ChallengeDay>>(const []);

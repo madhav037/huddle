@@ -1,0 +1,240 @@
+// Challenges: a goal (e.g. gym 5 days a week) between invited friends. Everything about one —
+// title, check-ins, photos — is visible only to its owner and people who accepted the invite.
+// It never touches events or groups, so secret events/groups cannot leak through it.
+import { Router } from 'express';
+import { pool, query, tx } from '../db.js';
+import { notify } from '../push.js';
+import { appTz, dayIn } from './media.js';
+import * as v from '../validate.js';
+import { fail, has } from '../validate.js';
+
+export const routes = Router();
+
+// $1 = viewer. my_status is 'owner', 'accepted', 'pending' or null (not involved).
+const SQL = `SELECT c.id, c.owner_id, c.title, c.emoji, c.place, c.goal_per_week, c.start_day, c.end_day, c.reward,
+    coalesce((SELECT json_agg(m.user_id ORDER BY m.user_id) FROM challenge_members m
+      WHERE m.challenge_id = c.id AND m.status = 'accepted'), '[]') AS member_ids,
+    coalesce((SELECT json_agg(m.user_id ORDER BY m.user_id) FROM challenge_members m
+      WHERE m.challenge_id = c.id AND m.status = 'pending'), '[]') AS pending_ids,
+    CASE WHEN c.owner_id = $1 THEN 'owner'
+      ELSE (SELECT m.status FROM challenge_members m WHERE m.challenge_id = c.id AND m.user_id = $1) END AS my_status
+  FROM challenges c`;
+const INVOLVED = `(c.owner_id = $1 OR EXISTS (SELECT 1 FROM challenge_members m WHERE m.challenge_id = c.id AND m.user_id = $1))`;
+
+// A pending invitee sees the challenge and who is in, but not who else is invited.
+const shape = (c) => (c.my_status === 'pending' ? { ...c, pending_ids: [] } : c);
+
+async function getChallenge(db, viewerId, id) {
+  const { rows } = await db.query(`${SQL} WHERE c.id = $2 AND ${INVOLVED}`, [viewerId, id]);
+  if (!rows[0]) fail(404, 'not found');
+  return shape(rows[0]);
+}
+
+const isIn = (c) => c.my_status === 'owner' || c.my_status === 'accepted';
+
+async function participantOf(db, viewerId, id) {
+  const c = await getChallenge(db, viewerId, id);
+  if (!isIn(c)) fail(403, 'accept the invite first');
+  return c;
+}
+
+async function setMembers(db, c, memberIds) {
+  const ids = memberIds.filter((id) => id !== c.owner_id);
+  const { rows } = await db.query('SELECT id FROM users WHERE id = ANY($1) AND active', [ids]);
+  if (rows.length !== ids.length) fail(400, 'member_ids contains an unknown user');
+  await db.query('DELETE FROM challenge_members WHERE challenge_id = $1 AND NOT (user_id = ANY($2::int[]))', [c.id, ids]);
+  const added = await db.query(
+    `INSERT INTO challenge_members (challenge_id, user_id) SELECT $1, unnest($2::int[])
+     ON CONFLICT DO NOTHING RETURNING user_id`,
+    [c.id, ids]
+  );
+  return added.rows.map((r) => r.user_id);
+}
+
+function fields(b, partial) {
+  const out = {};
+  const want = (k) => !partial || has(b, k);
+  if (want('title')) out.title = v.text(b.title, 'title', { max: 60 });
+  if (want('emoji') && has(b, 'emoji')) out.emoji = v.text(b.emoji, 'emoji', { max: 16, nullable: true });
+  if (want('place') && has(b, 'place')) out.place = v.text(b.place, 'place', { max: 80, nullable: true });
+  if (want('reward') && has(b, 'reward')) out.reward = v.text(b.reward, 'reward', { max: 200, nullable: true });
+  if (want('goal_per_week')) out.goal_per_week = v.int(b.goal_per_week, 'goal_per_week', { min: 1, max: 7 });
+  if (want('start_day')) out.start_day = v.day(b.start_day, 'start_day');
+  if (want('end_day')) out.end_day = v.day(b.end_day, 'end_day');
+  return out;
+}
+
+routes.get('/challenges', async (req, res) => {
+  const { rows } = await query(
+    `SELECT * FROM (${SQL} WHERE ${INVOLVED}) x
+     ORDER BY (my_status = 'pending') DESC, end_day DESC, id DESC`,
+    [req.user.id]
+  );
+  res.json(rows.map(shape));
+});
+
+// My own check-ins in a window, for the calendar.
+routes.get('/challenges/days', async (req, res) => {
+  const from = v.day(req.query.from, 'from');
+  const to = v.day(req.query.to, 'to');
+  const { rows } = await query(
+    `SELECT k.challenge_id, c.title, c.emoji, k.day
+     FROM challenge_checkins k JOIN challenges c ON c.id = k.challenge_id
+     WHERE k.user_id = $1 AND k.day BETWEEN $2 AND $3
+     ORDER BY k.day, k.challenge_id`,
+    [req.user.id, from, to]
+  );
+  res.json(rows);
+});
+
+routes.post('/challenges', async (req, res) => {
+  const f = fields(req.body, false);
+  if (f.end_day < f.start_day) fail(400, 'end_day must not be before start_day');
+  const memberIds = v.ids(req.body.member_ids ?? [], 'member_ids');
+  const { c, added } = await tx(async (db) => {
+    const cols = Object.keys(f);
+    const { rows } = await db.query(
+      `INSERT INTO challenges (owner_id, ${cols.join(', ')})
+       VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id, owner_id`,
+      [req.user.id, ...Object.values(f)]
+    );
+    const added = await setMembers(db, rows[0], memberIds);
+    return { c: await getChallenge(db, req.user.id, rows[0].id), added };
+  });
+  notify(added, 'Challenge invite', `${req.user.display_name} invited you to ${c.title}`, { challenge_id: String(c.id) });
+  res.json(c);
+});
+
+routes.patch('/challenges/:id', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const f = fields(req.body, true);
+  const memberIds = has(req.body, 'member_ids') ? v.ids(req.body.member_ids, 'member_ids') : undefined;
+  const { c, added } = await tx(async (db) => {
+    const before = await getChallenge(db, req.user.id, id);
+    if (before.owner_id !== req.user.id) fail(403, 'only the owner can do that');
+    const start = f.start_day ?? before.start_day;
+    const end = f.end_day ?? before.end_day;
+    if (end < start) fail(400, 'end_day must not be before start_day');
+    const cols = Object.keys(f);
+    if (cols.length) {
+      await db.query(`UPDATE challenges SET ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [
+        id, ...Object.values(f),
+      ]);
+    }
+    const added = memberIds ? await setMembers(db, before, memberIds) : [];
+    return { c: await getChallenge(db, req.user.id, id), added };
+  });
+  notify(added, 'Challenge invite', `${req.user.display_name} invited you to ${c.title}`, { challenge_id: String(id) });
+  res.json(c);
+});
+
+routes.delete('/challenges/:id', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const c = await getChallenge(pool, req.user.id, id);
+  if (c.owner_id !== req.user.id) fail(403, 'only the owner can do that');
+  await query('DELETE FROM challenges WHERE id = $1', [id]);
+  res.json({ ok: true });
+});
+
+routes.post('/challenges/:id/accept', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const { rows } = await query(
+    "UPDATE challenge_members SET status = 'accepted' WHERE challenge_id = $1 AND user_id = $2 AND status = 'pending' RETURNING 1",
+    [id, req.user.id]
+  );
+  if (!rows[0]) fail(404, 'not found');
+  const c = await getChallenge(pool, req.user.id, id);
+  notify([c.owner_id], c.title, `${req.user.display_name} joined ${c.title}`, { challenge_id: String(id) });
+  res.json(c);
+});
+
+// Declining an invite and leaving are the same: drop my membership row (not the owner's).
+for (const action of ['decline', 'leave']) {
+  routes.post(`/challenges/:id/${action}`, async (req, res) => {
+    const id = v.idParam(req.params.id);
+    const { rows } = await query('SELECT owner_id FROM challenges WHERE id = $1', [id]);
+    if (rows[0]?.owner_id === req.user.id) fail(400, 'the owner cannot leave their own challenge; delete it instead');
+    const del = await query('DELETE FROM challenge_members WHERE challenge_id = $1 AND user_id = $2 RETURNING 1', [id, req.user.id]);
+    if (!del.rows[0]) fail(404, 'not found');
+    // Leaving takes your check-ins and photos along; they are no longer part of it.
+    await query('DELETE FROM challenge_checkins WHERE challenge_id = $1 AND user_id = $2', [id, req.user.id]);
+    await query('DELETE FROM challenge_photos WHERE challenge_id = $1 AND user_id = $2', [id, req.user.id]);
+    res.json({ ok: true });
+  });
+}
+
+// Detail: the challenge plus everyone's check-in days and the photos. A pending invitee gets neither.
+routes.get('/challenges/:id', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const c = await getChallenge(pool, req.user.id, id);
+  if (!isIn(c)) return res.json({ ...c, checkins: [], photos: [] });
+  const [k, p] = await Promise.all([
+    query(
+      `SELECT user_id, day, minutes FROM challenge_checkins
+       WHERE challenge_id = $1 AND user_id IN (SELECT user_id FROM challenge_members WHERE challenge_id = $1 AND status = 'accepted'
+         UNION SELECT $2)
+       ORDER BY day, user_id`,
+      [id, c.owner_id]
+    ),
+    query(
+      `SELECT id, user_id, url, thumb_url, caption, created_at FROM challenge_photos
+       WHERE challenge_id = $1 ORDER BY created_at DESC, id DESC`,
+      [id]
+    ),
+  ]);
+  res.json({ ...c, checkins: k.rows, photos: p.rows });
+});
+
+// Check in for a day (default today in the group's timezone). Repeating a day just updates minutes.
+routes.post('/challenges/:id/checkins', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const c = await participantOf(pool, req.user.id, id);
+  const today = dayIn(appTz(), new Date());
+  const day = has(req.body, 'day') ? v.day(req.body.day, 'day') : today;
+  const minutes = has(req.body, 'minutes') ? v.int(req.body.minutes, 'minutes', { min: 1, max: 1440, nullable: true }) : null;
+  if (day > today) fail(400, "you can't check in for a future day");
+  if (day < c.start_day || day > c.end_day) fail(400, 'that day is outside the challenge');
+  const { rows } = await query(
+    `INSERT INTO challenge_checkins (challenge_id, user_id, day, minutes) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (challenge_id, user_id, day) DO UPDATE SET minutes = coalesce(EXCLUDED.minutes, challenge_checkins.minutes)
+     RETURNING user_id, day, minutes`,
+    [id, req.user.id, day, minutes]
+  );
+  res.json(rows[0]);
+});
+
+routes.delete('/challenges/:id/checkins/:day', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const day = v.day(req.params.day, 'day');
+  await participantOf(pool, req.user.id, id);
+  await query('DELETE FROM challenge_checkins WHERE challenge_id = $1 AND user_id = $2 AND day = $3', [id, req.user.id, day]);
+  res.json({ ok: true });
+});
+
+// Photos use the same Cloudinary upload as everything else (POST /media/sign); only the record lives here.
+routes.post('/challenges/:id/photos', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const b = req.body;
+  const url = v.url(b.url, 'url');
+  const thumbUrl = has(b, 'thumb_url') ? v.url(b.thumb_url, 'thumb_url', { nullable: true }) : null;
+  const publicId = v.text(b.public_id, 'public_id', { max: 255 });
+  const caption = has(b, 'caption') ? v.text(b.caption, 'caption', { max: 500, nullable: true }) : null;
+  await participantOf(pool, req.user.id, id);
+  const { rows } = await query(
+    `INSERT INTO challenge_photos (challenge_id, user_id, url, thumb_url, public_id, caption)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, user_id, url, thumb_url, caption, created_at`,
+    [id, req.user.id, url, thumbUrl, publicId, caption]
+  );
+  res.json(rows[0]);
+});
+
+routes.delete('/challenges/:id/photos/:photoId', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const photoId = v.idParam(req.params.photoId);
+  const c = await participantOf(pool, req.user.id, id);
+  const { rows } = await query('SELECT user_id FROM challenge_photos WHERE id = $1 AND challenge_id = $2', [photoId, id]);
+  if (!rows[0]) fail(404, 'not found');
+  if (rows[0].user_id !== req.user.id && c.owner_id !== req.user.id) fail(403, 'only the uploader or owner can delete this');
+  await query('DELETE FROM challenge_photos WHERE id = $1', [photoId]);
+  res.json({ ok: true });
+});

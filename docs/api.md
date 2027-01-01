@@ -189,3 +189,27 @@ Push data for these: `{message_id, style}`. `"popup"` messages are also stored f
 - `GET /messages/popups` (any user) → my unseen pop-ups from the last 30 days, oldest first, `{id, title, body, sent_at}` with `{name}` filled in.
   "Everyone" pop-ups sent before my account existed are not included.
 - `POST /messages/:id/seen` marks one seen.
+
+## Challenges
+A goal shared with friends (e.g. "Gym, 5 days a week"). Private to the owner and people who accepted
+the invite: strangers get 404, a pending invitee sees the card but no check-ins or photos. It never
+touches events or groups. Days are in the calendar timezone (`APP_TZ`).
+
+`GET /challenges` → `[Challenge]` I own or am invited to (pending first, then latest end).
+`POST /challenges` `{title, emoji?, place?, goal_per_week: 1-7, start_day, end_day, reward?, member_ids?}` → `Challenge`
+  Invitees get a push. `end_day` ≥ `start_day`. `reward` is free text ("loser buys dinner").
+`PATCH /challenges/:id` (owner) any of the above → `Challenge`. New `member_ids` are invited; removed ones dropped.
+`DELETE /challenges/:id` (owner) → `{ok:true}`
+`POST /challenges/:id/accept` (pending invitee) → `Challenge`; pushes the owner.
+`POST /challenges/:id/decline` | `/leave` (not the owner) → `{ok:true}`; leaving also removes my check-ins and photos.
+`GET /challenges/:id` → `Challenge & {checkins: [{user_id, day, minutes|null}], photos: [{id, user_id, url, thumb_url|null, caption|null, created_at}]}`
+`POST /challenges/:id/checkins` `{day?, minutes?}` (owner/accepted) → `{user_id, day, minutes}`
+  `day` defaults to today; not in the future, within start..end. Same day again just updates minutes.
+`DELETE /challenges/:id/checkins/:day` → `{ok:true}` (my own)
+`POST /challenges/:id/photos` `{url, thumb_url?, public_id, caption?}` (after a Cloudinary upload via `/media/sign`) → photo
+`DELETE /challenges/:id/photos/:photoId` (uploader or owner) → `{ok:true}`
+`GET /challenges/days?from=YYYY-MM-DD&to=YYYY-MM-DD` → `[{challenge_id, title, emoji|null, day}]` my own check-ins, for the calendar.
+```
+Challenge = { id, owner_id, title, emoji|null, place|null, goal_per_week, start_day, end_day, reward|null,
+              member_ids: [id] /* accepted, not the owner */, pending_ids: [id], my_status: "owner"|"accepted"|"pending" }
+```

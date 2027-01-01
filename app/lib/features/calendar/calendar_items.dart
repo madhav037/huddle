@@ -8,6 +8,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../events/ui.dart';
 import 'calendar_math.dart';
+import '../challenges/challenge_model.dart';
 import 'holidays.dart';
 
 sealed class CalItem {
@@ -30,13 +31,19 @@ class BirthdayItem extends CalItem {
   const BirthdayItem(this.user);
 }
 
+/// One of my challenge check-ins ("Gym ✓"). Only ever my own, from GET /challenges/days.
+class ChallengeItem extends CalItem {
+  final ChallengeDay day;
+  const ChallengeItem(this.day);
+}
+
 typedef Span = (CalItem, DateTime, DateTime); // item, first day, last day (inclusive)
 
 /// Holidays, then birthdays of [visible] members, then events that involve
 /// a visible member (owner or "going"), for the days in [from, to). With
 /// [everyone], all events show, even from members not loaded yet.
 List<Span> collectItems(List<EventView> events, List<User> visible, DateTime from, DateTime to,
-    {bool everyone = false}) {
+    {bool everyone = false, List<ChallengeDay> checkIns = const []}) {
   final ids = visible.map((m) => m.id).toSet();
   final out = <Span>[];
   for (var d = dateOnly(from); d.isBefore(to); d = addDays(d, 1)) {
@@ -45,6 +52,9 @@ List<Span> collectItems(List<EventView> events, List<User> visible, DateTime fro
     for (final b in birthdaysOn(visible, d)) {
       out.add((BirthdayItem(b), d, d));
     }
+  }
+  for (final k in checkIns) {
+    if (!k.day.isBefore(dateOnly(from)) && k.day.isBefore(to)) out.add((ChallengeItem(k), k.day, k.day));
   }
   final evs = events.where((e) => overlaps(e, from, to) && (everyone || busyIds(e).any(ids.contains))).toList()
     ..sort((a, b) => effectiveStart(a).compareTo(effectiveStart(b)));
@@ -63,6 +73,7 @@ String _label(CalItem item) => switch (item) {
       EventItem(:final event) => event.busy ? 'Busy' : (event.title ?? ''),
       HolidayItem(:final name) => name,
       BirthdayItem(:final user) => '${user.displayName}’s birthday',
+      ChallengeItem(:final day) => '${day.emoji ?? '🎯'} ${day.title} ✓',
     };
 
 /// Compact one-line bar. Events are slabs in their colour (busy: hatched
@@ -85,6 +96,7 @@ class ItemBar extends StatelessWidget {
         (eventColor(event), onColor(eventColor(event)), event.repeat != null ? Icons.repeat_rounded : null),
       HolidayItem() => (Palette.paper, Palette.ink, Icons.celebration_outlined),
       BirthdayItem(:final user) => (user.colorValue, onColor(user.colorValue), Icons.cake_rounded),
+      ChallengeItem() => (Palette.paper, Palette.ink, Icons.check_circle_outline_rounded),
     };
     final small = height < 22;
     final text = Padding(
@@ -106,7 +118,7 @@ class ItemBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: radius,
-        border: Border.all(color: Palette.ink, width: item is HolidayItem ? 1 : 1.2),
+        border: Border.all(color: Palette.ink, width: item is HolidayItem || item is ChallengeItem ? 1 : 1.2),
       ),
       child: ClipRRect(
         borderRadius: radius,
@@ -137,6 +149,12 @@ class ItemTile extends StatelessWidget {
           '${user.displayName}’s birthday',
           null,
           _Swatch(color: user.colorValue, icon: Icons.cake_rounded, iconColor: onColor(user.colorValue)),
+        ),
+      ChallengeItem(:final day) => (
+          'All day',
+          '${day.emoji ?? '🎯'} ${day.title}',
+          'You checked in',
+          _Swatch(color: Palette.paper, icon: Icons.check_circle_outline_rounded, iconColor: Palette.ink),
         ),
       EventItem(:final event) => (
           _when(event),
