@@ -224,3 +224,34 @@ touches events or groups. Days are in the calendar timezone (`APP_TZ`).
 Challenge = { id, owner_id, title, emoji|null, place|null, goal_per_week, start_day, end_day, reward|null, location_check,
               member_ids: [id] /* accepted, not the owner */, pending_ids: [id], my_status: "owner"|"accepted"|"pending" }
 ```
+
+## Bets
+Two sides and a dare for the losers, never money. Public to the crew unless `secret`; a secret bet is 404 for
+everyone not on a side or judging, the admin included. Seeing a bet is not being in it: accepting, answering and
+so on are 404 for outsiders. On a challenge bet `deadline`, `decider` and `judge_id` are ignored.
+
+Endpoints (all need login; `404` when the bet is not visible to me):
+- `GET /bets?challenge_id=` → `[Bet]` visible to me; ones needing me first, then newest.
+- `GET /bets/:id` → `Bet`
+- `POST /bets` `{title ≤60, emoji?, dare ≤200, challenge_id?, side_a: [id] (teammates, creator added), side_b: [id] ≥1, deadline? (free only, future), decider?: "agree"|"judge" (free only, default "agree"), judge_id? (required for judge, not on a side), secret?: bool}` → `Bet`. Challenge bet: all people must be owner/accepted members, and today ≤ challenge `end_day` − 1.
+- `POST /bets/:id/accept` → `Bet`; last accept makes it `live`.
+- `POST /bets/:id/decline` → `{ok:true}`. Invitee while `waiting` → bet `off`. Dispute judge → removed, bet back to `disputed`.
+- `DELETE /bets/:id` → `{ok:true}`. Creator while `waiting`; admin for any bet they can see.
+- `POST /bets/:id/answer` `{winner: "a"|"b"|"even"}` → `Bet`. Side member in `agree` mode while `deciding`/`disputed`, or the judge while `deciding`/`disputed`. Judge answer is final.
+- `POST /bets/:id/judge` `{user_id}` → `Bet`. Anyone in the bet; allowed when `disputed`, or `deciding` and deadline + 3 days passed, or the current judge set ≥ 3 days ago without answering. The new judge (not on a side, active) is accepted immediately; status → `disputed`.
+- `POST /bets/:id/proofs` `{url, thumb_url?, public_id, kind, caption?}` → `Bet`. A loser with no pending/accepted proof, status `owed`.
+- `POST /bets/:id/proofs/:proofId/review` `{ok: bool, note?}` → `Bet`. A winner or the judge; all losers accepted or let off → `done`.
+- `POST /bets/:id/let-go` → `Bet`. A winner; losers without an accepted proof go to `let_off_ids`; → `done`.
+- `/memories` day objects gain `bets: [Bet]` (status `done`, visible to me, on the `done_at` day in `appTz`).
+```
+Bet = { id, creator_id, challenge_id|null, challenge_title|null, title, emoji|null, dare,
+        deadline|null /* ISO, free bets */, decider: "auto"|"agree"|"judge", judge_id|null, secret,
+        status: "waiting"|"live"|"deciding"|"disputed"|"owed"|"even"|"done"|"off",
+        side_a: [id], side_b: [id], pending_ids: [id] /* incl. judge while pending */,
+        answers: { a: "a"|"b"|"even"|null, b: "a"|"b"|"even"|null } /* agree mode */,
+        judge_answer: "a"|"b"|"even"|null, judge_since|null /* ISO, when the current judge was set */,
+        winner: "a"|"b"|"even"|null, score_a: number|null, score_b: number|null /* challenge bets: live, then final */,
+        proofs: [{ id, user_id, url, thumb_url|null, kind: "image"|"video", caption|null,
+                   status: "pending"|"accepted"|"rejected", note|null, created_at }],
+        let_off_ids: [id], decided_at|null, done_at|null, created_at }
+```
