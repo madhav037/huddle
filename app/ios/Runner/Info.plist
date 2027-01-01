@@ -72,6 +72,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>ETP uses the camera so you can add photos and short videos to a day.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ETP checks you're at your spot when you check in to a challenge that asks for it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ETP records sound with your short videos and voice notes for feature requests.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

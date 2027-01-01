@@ -5,6 +5,9 @@
     <!-- device_calendar_plus full access requests READ+WRITE (one "Calendar" prompt); Huddle only reads. -->
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Challenge location check: only while the app is open, when you save your spot or check in. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <!-- Event reminders: exact alarms (calendar apps get USE_EXACT_ALARM on 13+), rescheduled after reboot. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>

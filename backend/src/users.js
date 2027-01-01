@@ -4,19 +4,20 @@ import { query } from './db.js';
 import { fail } from './validate.js';
 
 export const USER_COLS =
-  'id, username, display_name, color, avatar_url, birthday, is_admin, status_text, status_until, sync_visibility, active';
+  'id, username, display_name, color, avatar_url, birthday, is_admin, status_text, status_until, sync_visibility, active, token_version';
 
-export const meUser = ({ active, password_hash, ...u }) => u;
-export const publicUser = ({ active, password_hash, sync_visibility, ...u }) => u;
+export const meUser = ({ active, password_hash, token_version, ...u }) => u;
+export const publicUser = ({ active, password_hash, token_version, sync_visibility, ...u }) => u;
 export const adminUser = (row) => ({ ...publicUser(row), active: row.active });
 
 export const hashPassword = (pw) => bcrypt.hash(pw, 10);
 export const checkPassword = (pw, hash) => bcrypt.compare(pw, hash);
 
 export const signToken = (user) =>
-  jwt.sign({ uid: user.id }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '90d' });
+  jwt.sign({ uid: user.id, tv: user.token_version }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '90d' });
 
-// Loads the user from the DB on every request, so deactivation/demotion apply immediately.
+// Loads the user from the DB on every request, so deactivation, demotion and password changes
+// (which bump token_version) apply immediately.
 export async function requireAuth(req, res, next) {
   const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
   if (!m) fail(401, 'missing token');
@@ -28,7 +29,7 @@ export async function requireAuth(req, res, next) {
   }
   if (!Number.isInteger(payload?.uid)) fail(401, 'invalid token');
   const { rows } = await query(`SELECT ${USER_COLS} FROM users WHERE id = $1 AND active`, [payload.uid]);
-  if (!rows[0]) fail(401, 'invalid token');
+  if (!rows[0] || (payload.tv ?? 0) !== rows[0].token_version) fail(401, 'invalid token');
   req.user = rows[0];
   next();
 }

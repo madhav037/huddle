@@ -45,6 +45,7 @@ class Api {
       _send(http.delete(_uri(path), headers: _headers, body: body == null ? null : jsonEncode(body)));
 
   Future<dynamic> _send(Future<http.Response> req) async {
+    final sentWith = token;
     final http.Response res;
     try {
       res = await req.timeout(_timeout);
@@ -59,7 +60,8 @@ class Api {
       if (res.statusCode < 300) throw ApiException(res.statusCode, 'The server sent a bad response. Try again.');
     }
     if (res.statusCode >= 200 && res.statusCode < 300) return decoded;
-    if (res.statusCode == 401 && token != null) onUnauthorized?.call();
+    // A late reply to a request sent with an older token must not end the current session.
+    if (res.statusCode == 401 && token != null && token == sentWith) onUnauthorized?.call();
     final msg = decoded is Map && decoded['error'] is String ? decoded['error'] as String : 'Something went wrong (${res.statusCode})';
     throw ApiException(res.statusCode, msg);
   }

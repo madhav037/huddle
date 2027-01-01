@@ -8,15 +8,24 @@ function poolConfig(url) {
   if (!url) throw new Error('DATABASE_URL is not set');
   const { hostname } = new URL(url);
   const local = ['localhost', '127.0.0.1', '::1'].includes(hostname);
-  return { connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max: 5 };
+  return { connectionString: url, ssl: !local, max: 5 };
 }
 
 export const pool = new pg.Pool(poolConfig(process.env.DATABASE_URL));
+
+// Neon drops idle connections (e.g. when it sleeps). Without a listener that 'error' event would
+// crash the server; the pool already discards the client and opens a new one when needed.
+const logLost = (err) => console.error('database connection lost:', err.message);
+pool.on('error', logLost);
 
 export const query = (text, params) => pool.query(text, params);
 
 export async function tx(fn) {
   const client = await pool.connect();
+  // While checked out, the pool no longer listens for this client's errors.
+  let lost;
+  const onError = (err) => logLost((lost = err));
+  client.on('error', onError);
   try {
     await client.query('BEGIN');
     const result = await fn(client);
@@ -26,7 +35,8 @@ export async function tx(fn) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
-    client.release();
+    client.removeListener('error', onError);
+    client.release(lost); // a broken client is discarded, not reused
   }
 }
 

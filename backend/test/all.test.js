@@ -11,5 +11,7 @@ import './shared-groups.test.js';
 import './trip-privacy.test.js';
 import './messages.test.js';
 import './challenges.test.js';
+import './review-fixes.test.js';
+import './challenge-location.test.js';
 
 after(teardown);

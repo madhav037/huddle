@@ -22,6 +22,19 @@ void main() {
     expect(d.photos.single.caption, 'hi');
   });
 
+  test('location check: spots, and a changed spot waits a day', () {
+    expect(gym().locationCheck, false, reason: 'an older server does not send it');
+    final d = ChallengeDetail.fromJson({
+      'id': 1, 'owner_id': 1, 'title': 'Gym', 'goal_per_week': 3, 'start_day': '2027-01-04', 'end_day': '2027-01-24',
+      'my_status': 'owner', 'location_check': true, 'checkins': [], 'photos': [],
+      'spots': [{'user_id': 2, 'name': 'Cult', 'lat': 12.5, 'lng': 77, 'active_from': '2027-01-06'}],
+    });
+    expect([d.challenge.locationCheck, d.spotOf(1)], [true, null]);
+    final s = d.spotOf(2)!;
+    expect([s.activeOn(DateTime(2027, 1, 5)), s.activeOn(DateTime(2027, 1, 6))], [false, true]);
+    expect(s.mapUrl.queryParameters['query'], '12.5,77.0');
+  });
+
   test('weekly goal: weeks hit, streak and total', () {
     final c = gym(); // Mon 4 Jan .. Sun 24 Jan = 3 full weeks
     final days = {'2027-01-04', '2027-01-05', '2027-01-06', '2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14'};

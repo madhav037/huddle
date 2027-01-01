@@ -36,6 +36,13 @@ Set<int> keepPickable(Set<int> ids, List<FriendList>? groups) {
   return ids.where(ok.contains).toSet();
 }
 
+/// People picked earlier who aren't in the crew any more (deactivated). Empty until the crew has loaded.
+List<int> formerMembers(Set<int> picked, List<User> members, int? myId) {
+  if (members.isEmpty) return const [];
+  final known = {...members.map((m) => m.id), ?myId};
+  return picked.where((id) => !known.contains(id)).toList()..sort();
+}
+
 /// Members matching [query] by display name or username (a leading @ is ignored).
 List<User> searchPeople(List<User> people, String query) {
   final q = query.trim().toLowerCase().replaceFirst(RegExp('^@'), '');

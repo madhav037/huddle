@@ -7,6 +7,7 @@ import '../../core/password_field.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../friends/common.dart';
+import '../push/push_service.dart';
 import '../reminders/reminder_tile.dart';
 import '../requests/feature_requests_screen.dart';
 import '../sync/sync_settings_tile.dart';
@@ -195,11 +196,12 @@ class _PasswordSheetState extends State<_PasswordSheet> {
       _error = null;
     });
     try {
-      await Api.instance.post('/me/password', {'current_password': _current.text, 'new_password': _next.text});
+      await Session.instance.changePassword(_current.text, _next.text);
+      PushService.registerAgain(); // never throws
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      messenger.showSnackBar(const SnackBar(content: Text('Password changed'), behavior: SnackBarBehavior.floating));
+      messenger.showSnackBar(const SnackBar(content: Text('Password changed. Other devices are signed out.'), behavior: SnackBarBehavior.floating));
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {

@@ -171,6 +171,17 @@ class _GroupEditorState extends State<_GroupEditor> {
                       icon: const Icon(Icons.close_rounded),
                     ),
                   ),
+                for (final id in formerMembers(_people, Session.instance.members, meId))
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Avatar(null, size: 40),
+                    title: const Text('Former member', style: TextStyle(fontSize: 16)),
+                    trailing: IconButton(
+                      tooltip: 'Remove former member',
+                      onPressed: () => setState(() => _people.remove(id)),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _search,

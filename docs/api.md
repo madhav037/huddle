@@ -15,7 +15,9 @@ Auth: `Authorization: Bearer <token>` on everything except `/health` and
 
 `PATCH /me` any of `{display_name, color, avatar_url, birthday, status_text, status_until, sync_visibility}` → `User`
 
-`POST /me/password` `{current_password, new_password}` → `{ok:true}` (new ≥ 6 chars)
+`POST /me/password` `{current_password, new_password}` → `{ok:true, token}` (new ≥ 6 chars)
+Every older token stops working and the user's push devices are removed: switch to the returned
+`token` and register the device again. An admin password reset does the same, without a token.
 
 ```
 User = { id, username, display_name, color: "#RRGGBB", avatar_url|null,
@@ -83,7 +85,11 @@ Monthly on the 31st skips months without one; yearly on Feb 29 only in leap year
 Edit/delete always apply to the whole series (no single-occurrence exceptions yet).
 Repeats are only allowed on `source="manual"` events.
 `PATCH /events/:id` same fields (owner only) → `EventDetail`
-`DELETE /events/:id` (owner only) → `{ok:true}`
+Changing the time of a plan/trip that isn't over pushes to everyone already invited (not declined).
+Moving one that hasn't started to another day also resets going/maybe to `pending`.
+`DELETE /events/:id` (owner only) → `{ok:true}`. Pushes "cancelled" for a plan/trip that isn't over.
+Its comments go too; its media stays on its day with `event_id: null`, visible to the uploader only.
+Deactivated people already on an event, group or challenge may stay in the id list; they can't be newly added.
 `POST /events/:id/rsvp` `{rsvp: "going"|"maybe"|"declined"}` (attendees only) → `EventDetail`
 
 ```
@@ -132,7 +138,7 @@ multipart to `upload_url` with `api_key, timestamp, signature, folder`.
 `GET /events/:id/media` → `[Media]`
 `DELETE /media/:id` (uploader only) → `{ok:true}`
 `Media = { id, user_id, day, event_id|null, kind, url, thumb_url|null, caption|null, width|null, height|null, duration|null, created_at }`
-Visibility: media without event_id → all members. With event_id → only viewers who see that event's details.
+Visibility: media without event_id → all members (only the uploader if its event was deleted). With event_id → only viewers who see that event's details.
 
 ## Memory lane
 `GET /memories?before=YYYY-MM-DD&limit=20` → `{ on_this_day: [Memory], timeline: [Memory], next_before|null }`
@@ -196,20 +202,25 @@ the invite: strangers get 404, a pending invitee sees the card but no check-ins 
 touches events or groups. Days are in the calendar timezone (`APP_TZ`).
 
 `GET /challenges` → `[Challenge]` I own or am invited to (pending first, then latest end).
-`POST /challenges` `{title, emoji?, place?, goal_per_week: 1-7, start_day, end_day, reward?, member_ids?}` → `Challenge`
+`POST /challenges` `{title, emoji?, place?, goal_per_week: 1-7, start_day, end_day, reward?, location_check?, member_ids?}` → `Challenge`
   Invitees get a push. `end_day` ≥ `start_day`. `reward` is free text ("loser buys dinner").
 `PATCH /challenges/:id` (owner) any of the above → `Challenge`. New `member_ids` are invited; removed ones dropped.
 `DELETE /challenges/:id` (owner) → `{ok:true}`
 `POST /challenges/:id/accept` (pending invitee) → `Challenge`; pushes the owner.
 `POST /challenges/:id/decline` | `/leave` (not the owner) → `{ok:true}`; leaving also removes my check-ins and photos.
-`GET /challenges/:id` → `Challenge & {checkins: [{user_id, day, minutes|null}], photos: [{id, user_id, url, thumb_url|null, caption|null, created_at}]}`
+`GET /challenges/:id` → `Challenge & {checkins: [{user_id, day, minutes|null}], photos: [{id, user_id, url, thumb_url|null, caption|null, created_at}], spots: [{user_id, name, lat, lng, active_from}]}`
 `POST /challenges/:id/checkins` `{day?, minutes?}` (owner/accepted) → `{user_id, day, minutes}`
   `day` defaults to today; not in the future, within start..end. Same day again just updates minutes.
+  With `location_check` on: today only, and `{lat, lng, accuracy, mocked}` is required. Must be within
+  100 m (plus `accuracy`, at most 100 m) of my saved spot. The position is compared, never stored.
+`POST /challenges/:id/spot` `{name, lat, lng, accuracy, mocked}` (owner/accepted, `location_check` on) → `{user_id, name, lat, lng, active_from}`
+  Saves my spot, visible to everyone in the challenge. The first counts today; a change counts from
+  tomorrow and pushes the others. Turning `location_check` on or off pushes the members.
 `DELETE /challenges/:id/checkins/:day` → `{ok:true}` (my own)
 `POST /challenges/:id/photos` `{url, thumb_url?, public_id, caption?}` (after a Cloudinary upload via `/media/sign`) → photo
 `DELETE /challenges/:id/photos/:photoId` (uploader or owner) → `{ok:true}`
 `GET /challenges/days?from=YYYY-MM-DD&to=YYYY-MM-DD` → `[{challenge_id, title, emoji|null, day}]` my own check-ins, for the calendar.
 ```
-Challenge = { id, owner_id, title, emoji|null, place|null, goal_per_week, start_day, end_day, reward|null,
+Challenge = { id, owner_id, title, emoji|null, place|null, goal_per_week, start_day, end_day, reward|null, location_check,
               member_ids: [id] /* accepted, not the owner */, pending_ids: [id], my_status: "owner"|"accepted"|"pending" }
 ```

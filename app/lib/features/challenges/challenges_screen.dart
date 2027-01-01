@@ -6,6 +6,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../calendar/calendar_math.dart';
 import '../friends/common.dart';
+import '../friends/groups.dart' show formerMembers;
 import 'challenge_model.dart';
 import 'challenge_screen.dart';
 
@@ -145,6 +146,7 @@ class ChallengeCard extends StatelessWidget {
                         '${c.goalPerWeek} day${c.goalPerWeek == 1 ? '' : 's'} a week',
                         '${f.format(c.start)} – ${f.format(c.end)}',
                         if (c.place != null) c.place!,
+                        if (c.locationCheck) 'location check',
                       ].join(' · '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -185,6 +187,7 @@ class _EditorState extends State<_Editor> {
   late DateTime _start = widget.c?.start ?? dateOnly(DateTime.now());
   late DateTime _end = widget.c?.end ?? addDays(dateOnly(DateTime.now()), 29);
   late final Set<int> _people = {...?widget.c?.memberIds, ...?widget.c?.pendingIds};
+  late bool _locationCheck = widget.c?.locationCheck ?? false;
   bool _busy = false;
   String? _error;
 
@@ -226,6 +229,7 @@ class _EditorState extends State<_Editor> {
       'goal_per_week': _goal,
       'start_day': dayKey(_start),
       'end_day': dayKey(_end),
+      'location_check': _locationCheck,
       'member_ids': _people.toList(),
     };
     setState(() {
@@ -281,6 +285,15 @@ class _EditorState extends State<_Editor> {
             OutlinedButton(onPressed: () => _pick(false), child: Text('To ${f.format(_end)}')),
           ]),
           TextField(controller: _reward, decoration: const InputDecoration(labelText: 'Reward or bet (optional), e.g. loser buys dinner'), maxLength: 200, buildCounter: _noCounter),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Location check', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Everyone saves their own spot, like their gym, and can only check in there, on the day.'),
+            value: _locationCheck,
+            activeThumbColor: Palette.paper,
+            activeTrackColor: Palette.ink,
+            onChanged: (v) => setState(() => _locationCheck = v),
+          ),
           const SizedBox(height: 10),
           const Text('Who is in?', style: TextStyle(fontWeight: FontWeight.w700)),
           Text('They get an invite. Only people in the challenge see it.', style: TextStyle(color: Palette.inkSoft)),
@@ -291,6 +304,12 @@ class _EditorState extends State<_Editor> {
                 label: Text(m.displayName, overflow: TextOverflow.ellipsis),
                 selected: _people.contains(m.id),
                 onSelected: (on) => setState(() => on ? _people.add(m.id) : _people.remove(m.id)),
+              ),
+            for (final id in formerMembers(_people, Session.instance.members, me))
+              FilterChip(
+                label: const Text('Former member'),
+                selected: true,
+                onSelected: (_) => setState(() => _people.remove(id)),
               ),
           ]),
           const SizedBox(height: 14),

@@ -15,6 +15,7 @@ class Challenge {
   final String? emoji, place, reward;
   final String startDay, endDay;
   final List<int> memberIds, pendingIds;
+  final bool locationCheck; // check-ins only count at each person's own spot
   final String myStatus; // owner | accepted | pending
 
   const Challenge({
@@ -29,6 +30,7 @@ class Challenge {
     required this.endDay,
     this.memberIds = const [],
     this.pendingIds = const [],
+    this.locationCheck = false,
     required this.myStatus,
   });
 
@@ -44,6 +46,7 @@ class Challenge {
         endDay: j['end_day'] as String,
         memberIds: _ids(j['member_ids'] ?? []),
         pendingIds: _ids(j['pending_ids'] ?? []),
+        locationCheck: j['location_check'] as bool? ?? false,
         myStatus: j['my_status'] as String,
       );
 
@@ -80,17 +83,41 @@ class ChallengePhoto {
       );
 }
 
+/// Where someone checks in (their own gym), in a challenge with the location check on.
+class Spot {
+  final int userId;
+  final String name, activeFrom;
+  final double lat, lng;
+  const Spot({required this.userId, required this.name, required this.lat, required this.lng, required this.activeFrom});
+  factory Spot.fromJson(Map<String, dynamic> j) => Spot(
+        userId: j['user_id'] as int,
+        name: j['name'] as String,
+        lat: (j['lat'] as num).toDouble(),
+        lng: (j['lng'] as num).toDouble(),
+        activeFrom: j['active_from'] as String,
+      );
+
+  /// A changed spot only counts from the next day.
+  bool activeOn(DateTime day) => activeFrom.compareTo(dayKey(day)) <= 0;
+
+  Uri get mapUrl => Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': '$lat,$lng'});
+}
+
 class ChallengeDetail {
   final Challenge challenge;
   final List<Checkin> checkins;
   final List<ChallengePhoto> photos;
-  const ChallengeDetail(this.challenge, this.checkins, this.photos);
+  final List<Spot> spots;
+  const ChallengeDetail(this.challenge, this.checkins, this.photos, [this.spots = const []]);
 
   factory ChallengeDetail.fromJson(Map<String, dynamic> j) => ChallengeDetail(
         Challenge.fromJson(j),
         (j['checkins'] as List).map((e) => Checkin.fromJson(e as Map<String, dynamic>)).toList(),
         (j['photos'] as List).map((e) => ChallengePhoto.fromJson(e as Map<String, dynamic>)).toList(),
+        (j['spots'] as List? ?? const []).map((e) => Spot.fromJson(e as Map<String, dynamic>)).toList(),
       );
+
+  Spot? spotOf(int userId) => spots.where((s) => s.userId == userId).firstOrNull;
 
   Set<String> daysOf(int userId) => {for (final k in checkins) if (k.userId == userId) k.day};
 }

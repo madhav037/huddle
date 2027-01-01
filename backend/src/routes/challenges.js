@@ -11,7 +11,7 @@ import { fail, has } from '../validate.js';
 export const routes = Router();
 
 // $1 = viewer. my_status is 'owner', 'accepted', 'pending' or null (not involved).
-const SQL = `SELECT c.id, c.owner_id, c.title, c.emoji, c.place, c.goal_per_week, c.start_day, c.end_day, c.reward,
+const SQL = `SELECT c.id, c.owner_id, c.title, c.emoji, c.place, c.goal_per_week, c.start_day, c.end_day, c.reward, c.location_check,
     coalesce((SELECT json_agg(m.user_id ORDER BY m.user_id) FROM challenge_members m
       WHERE m.challenge_id = c.id AND m.status = 'accepted'), '[]') AS member_ids,
     coalesce((SELECT json_agg(m.user_id ORDER BY m.user_id) FROM challenge_members m
@@ -40,9 +40,15 @@ async function participantOf(db, viewerId, id) {
 
 async function setMembers(db, c, memberIds) {
   const ids = memberIds.filter((id) => id !== c.owner_id);
-  const { rows } = await db.query('SELECT id FROM users WHERE id = ANY($1) AND active', [ids]);
+  // Someone deactivated since they were added may stay; they just can't be newly added.
+  const { rows } = await db.query(
+    `SELECT id FROM users WHERE id = ANY($1)
+       AND (active OR id IN (SELECT user_id FROM challenge_members WHERE challenge_id = $2))`,
+    [ids, c.id]
+  );
   if (rows.length !== ids.length) fail(400, 'member_ids contains an unknown user');
   await db.query('DELETE FROM challenge_members WHERE challenge_id = $1 AND NOT (user_id = ANY($2::int[]))', [c.id, ids]);
+  await db.query('DELETE FROM challenge_spots WHERE challenge_id = $1 AND NOT (user_id = ANY($2::int[]))', [c.id, [...ids, c.owner_id]]);
   const added = await db.query(
     `INSERT INTO challenge_members (challenge_id, user_id) SELECT $1, unnest($2::int[])
      ON CONFLICT DO NOTHING RETURNING user_id`,
@@ -58,6 +64,7 @@ function fields(b, partial) {
   if (want('emoji') && has(b, 'emoji')) out.emoji = v.text(b.emoji, 'emoji', { max: 16, nullable: true });
   if (want('place') && has(b, 'place')) out.place = v.text(b.place, 'place', { max: 80, nullable: true });
   if (want('reward') && has(b, 'reward')) out.reward = v.text(b.reward, 'reward', { max: 200, nullable: true });
+  if (has(b, 'location_check')) out.location_check = v.bool(b.location_check, 'location_check');
   if (want('goal_per_week')) out.goal_per_week = v.int(b.goal_per_week, 'goal_per_week', { min: 1, max: 7 });
   if (want('start_day')) out.start_day = v.day(b.start_day, 'start_day');
   if (want('end_day')) out.end_day = v.day(b.end_day, 'end_day');
@@ -109,7 +116,7 @@ routes.patch('/challenges/:id', async (req, res) => {
   const id = v.idParam(req.params.id);
   const f = fields(req.body, true);
   const memberIds = has(req.body, 'member_ids') ? v.ids(req.body.member_ids, 'member_ids') : undefined;
-  const { c, added } = await tx(async (db) => {
+  const { c, added, ruleChanged } = await tx(async (db) => {
     const before = await getChallenge(db, req.user.id, id);
     if (before.owner_id !== req.user.id) fail(403, 'only the owner can do that');
     const start = f.start_day ?? before.start_day;
@@ -122,9 +129,16 @@ routes.patch('/challenges/:id', async (req, res) => {
       ]);
     }
     const added = memberIds ? await setMembers(db, before, memberIds) : [];
-    return { c: await getChallenge(db, req.user.id, id), added };
+    const c = await getChallenge(db, req.user.id, id);
+    return { c, added, ruleChanged: c.location_check !== before.location_check };
   });
   notify(added, 'Challenge invite', `${req.user.display_name} invited you to ${c.title}`, { challenge_id: String(id) });
+  // There may be a bet on it, so the rule never changes quietly.
+  if (ruleChanged) {
+    notify(c.member_ids, c.title, c.location_check
+      ? `${req.user.display_name} turned on the location check. Save your spot next time you're there.`
+      : `${req.user.display_name} turned off the location check.`, { challenge_id: String(id) });
+  }
   res.json(c);
 });
 
@@ -159,16 +173,18 @@ for (const action of ['decline', 'leave']) {
     // Leaving takes your check-ins and photos along; they are no longer part of it.
     await query('DELETE FROM challenge_checkins WHERE challenge_id = $1 AND user_id = $2', [id, req.user.id]);
     await query('DELETE FROM challenge_photos WHERE challenge_id = $1 AND user_id = $2', [id, req.user.id]);
+    await query('DELETE FROM challenge_spots WHERE challenge_id = $1 AND user_id = $2', [id, req.user.id]);
     res.json({ ok: true });
   });
 }
 
-// Detail: the challenge plus everyone's check-in days and the photos. A pending invitee gets neither.
+// Detail: the challenge plus everyone's check-in days, photos and spots. A pending invitee gets none.
+// Spots are shared so friends can tell a real gym from someone's sofa.
 routes.get('/challenges/:id', async (req, res) => {
   const id = v.idParam(req.params.id);
   const c = await getChallenge(pool, req.user.id, id);
-  if (!isIn(c)) return res.json({ ...c, checkins: [], photos: [] });
-  const [k, p] = await Promise.all([
+  if (!isIn(c)) return res.json({ ...c, checkins: [], photos: [], spots: [] });
+  const [k, p, s] = await Promise.all([
     query(
       `SELECT user_id, day, minutes FROM challenge_checkins
        WHERE challenge_id = $1 AND user_id IN (SELECT user_id FROM challenge_members WHERE challenge_id = $1 AND status = 'accepted'
@@ -181,8 +197,75 @@ routes.get('/challenges/:id', async (req, res) => {
        WHERE challenge_id = $1 ORDER BY created_at DESC, id DESC`,
       [id]
     ),
+    query('SELECT user_id, name, lat, lng, active_from FROM challenge_spots WHERE challenge_id = $1 ORDER BY user_id', [id]),
   ]);
-  res.json({ ...c, checkins: k.rows, photos: p.rows });
+  res.json({ ...c, checkins: k.rows, photos: p.rows, spots: s.rows });
+});
+
+// ---- location check ----
+
+const SPOT_RADIUS_M = 100;
+const MAX_BLUR_M = 100; // indoor GPS is often this vague; anything worse proves nothing
+
+// The phone's position from the request body. The phone reports it, so this stops casual cheating,
+// not someone running a modified app.
+function position(b) {
+  if (!has(b, 'lat') || !has(b, 'lng')) fail(400, 'this challenge checks your location: update ETP to check in');
+  const p = {
+    lat: v.num(b.lat, 'lat', { min: -90, max: 90 }),
+    lng: v.num(b.lng, 'lng', { min: -180, max: 180 }),
+    accuracy: v.num(b.accuracy, 'accuracy', { max: 1e7 }),
+  };
+  // Android and iOS 15+ say when a location comes from a mock app. Required, so it can't be left out.
+  if (v.bool(b.mocked, 'mocked')) fail(400, 'turn off the fake location app first');
+  if (p.accuracy > MAX_BLUR_M) {
+    fail(400, 'your location is too vague: allow precise location, or move near a window and try again');
+  }
+  return p;
+}
+
+// Great-circle distance in metres.
+export function metresBetween(a, b) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+async function checkAtSpot(challengeId, userId, today, pos) {
+  const { rows } = await query(
+    'SELECT name, lat, lng, active_from FROM challenge_spots WHERE challenge_id = $1 AND user_id = $2', [challengeId, userId]
+  );
+  const spot = rows[0];
+  if (!spot) fail(400, 'save your spot first');
+  if (spot.active_from > today) fail(400, 'you changed your spot today: it counts from tomorrow');
+  const away = metresBetween(pos, spot);
+  if (away > SPOT_RADIUS_M + pos.accuracy) {
+    fail(400, `you're ${away < 1000 ? `${Math.round(away)} m` : `${(away / 1000).toFixed(1)} km`} from ${spot.name}: check in when you get there`);
+  }
+}
+
+// Saves where I am now as my spot. The first one counts at once; a changed one from tomorrow, and the
+// others are told, so nobody can move their gym to wherever they happen to be.
+routes.post('/challenges/:id/spot', async (req, res) => {
+  const id = v.idParam(req.params.id);
+  const c = await participantOf(pool, req.user.id, id);
+  if (!c.location_check) fail(400, 'this challenge has no location check');
+  const name = v.text(req.body.name, 'name', { max: 80 });
+  const pos = position(req.body);
+  const today = dayIn(appTz(), new Date());
+  const { rows } = await query(
+    `INSERT INTO challenge_spots (challenge_id, user_id, name, lat, lng, active_from) VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (challenge_id, user_id) DO UPDATE
+       SET name = EXCLUDED.name, lat = EXCLUDED.lat, lng = EXCLUDED.lng, active_from = $6::date + 1
+     RETURNING user_id, name, lat, lng, active_from`,
+    [id, req.user.id, name, pos.lat, pos.lng, today]
+  );
+  if (rows[0].active_from > today) {
+    notify([c.owner_id, ...c.member_ids].filter((u) => u !== req.user.id), c.title,
+      `${req.user.display_name} changed their spot to ${name}`, { challenge_id: String(id) });
+  }
+  res.json(rows[0]);
 });
 
 // Check in for a day (default today in the group's timezone). Repeating a day just updates minutes.
@@ -194,6 +277,10 @@ routes.post('/challenges/:id/checkins', async (req, res) => {
   const minutes = has(req.body, 'minutes') ? v.int(req.body.minutes, 'minutes', { min: 1, max: 1440, nullable: true }) : null;
   if (day > today) fail(400, "you can't check in for a future day");
   if (day < c.start_day || day > c.end_day) fail(400, 'that day is outside the challenge');
+  if (c.location_check) {
+    if (day !== today) fail(400, 'with the location check you can only check in for today');
+    await checkAtSpot(id, req.user.id, today, position(req.body));
+  }
   const { rows } = await query(
     `INSERT INTO challenge_checkins (challenge_id, user_id, day, minutes) VALUES ($1, $2, $3, $4)
      ON CONFLICT (challenge_id, user_id, day) DO UPDATE SET minutes = coalesce(EXCLUDED.minutes, challenge_checkins.minutes)

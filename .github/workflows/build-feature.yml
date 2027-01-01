@@ -4,6 +4,8 @@ name: build-feature
 #
 # The repo is public and the request text comes from a friend, so:
 # - logs never print the request, its voice note link or the transcript;
+# - the artifact passed between jobs is public too: it holds only the title and who asked
+#   (both end up in the commit message anyway);
 # - Claude runs in a read-only job with no hook secret and no push credentials;
 # - a separate job, which runs no repo code, applies the checked change and pushes it.
 on:
@@ -101,7 +103,7 @@ jobs:
           (cd backend && npm test)
           (cd app && flutter analyze --no-fatal-infos && flutter test)
           git diff --cached --binary > "$RUNNER_TEMP/change.patch"
-          cp "$RUNNER_TEMP/request.json" "$RUNNER_TEMP/request-meta.json"
+          jq '{title, requested_by}' "$RUNNER_TEMP/request.json" > "$RUNNER_TEMP/request-meta.json" # never the whole request
           git diff --cached --stat
 
       - name: Show Claude's design note if the build was rejected (it would be public in the commit anyway)

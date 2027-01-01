@@ -369,6 +369,12 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
                   selected: _attendeeIds.contains(m.id),
                   onSelected: (v) => setState(() => v ? _attendeeIds.add(m.id) : _attendeeIds.remove(m.id)),
                 ),
+              for (final id in formerMembers(_attendeeIds, Session.instance.members, me?.id))
+                PickChip(
+                  label: 'Former member',
+                  selected: true,
+                  onSelected: (_) => setState(() => _attendeeIds.remove(id)),
+                ),
             ]),
         ],
         _heading('Who can see it'),
@@ -564,7 +570,7 @@ Future<bool> confirmDelete(BuildContext context) async =>
       builder: (context) => AlertDialog(
         backgroundColor: Palette.paper,
         title: const Text('Delete this?'),
-        content: const Text('It’s gone for everyone, along with its comments.'),
+        content: const Text('It’s gone for everyone, along with its comments. Photos stay only for whoever added them.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it')),
           TextButton(
