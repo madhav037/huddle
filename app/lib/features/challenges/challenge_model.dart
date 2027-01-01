@@ -79,13 +79,15 @@ class ChallengePhoto {
   final int id, userId;
   final String url;
   final String? thumbUrl, caption;
-  const ChallengePhoto({required this.id, required this.userId, required this.url, this.thumbUrl, this.caption});
+  final DateTime? createdAt;
+  const ChallengePhoto({required this.id, required this.userId, required this.url, this.thumbUrl, this.caption, this.createdAt});
   factory ChallengePhoto.fromJson(Map<String, dynamic> j) => ChallengePhoto(
         id: j['id'] as int,
         userId: j['user_id'] as int,
         url: j['url'] as String,
         thumbUrl: j['thumb_url'] as String?,
         caption: j['caption'] as String?,
+        createdAt: DateTime.tryParse(j['created_at'] as String? ?? '')?.toLocal(),
       );
 }
 
@@ -140,9 +142,11 @@ class ChallengeDay {
   final String title;
   final String? emoji;
   final DateTime day;
-  const ChallengeDay(this.challengeId, this.title, this.emoji, this.day);
+  final bool unverified; // not location-checked, in a challenge that uses the check
+  const ChallengeDay(this.challengeId, this.title, this.emoji, this.day, {this.unverified = false});
   factory ChallengeDay.fromJson(Map<String, dynamic> j) =>
-      ChallengeDay(j['challenge_id'] as int, j['title'] as String, j['emoji'] as String?, parseDay(j['day'] as String));
+      ChallengeDay(j['challenge_id'] as int, j['title'] as String, j['emoji'] as String?, parseDay(j['day'] as String),
+          unverified: j['unverified'] as bool? ?? false);
 }
 
 /// One Monday-to-Sunday week clipped to the challenge period.

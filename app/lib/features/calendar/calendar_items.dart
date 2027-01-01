@@ -69,11 +69,13 @@ List<CalItem> itemsOn(List<Span> spans, DateTime day) => [
         if (!day.isBefore(first) && !day.isAfter(last)) item,
     ];
 
+IconData _checkInIcon(ChallengeDay d) => d.unverified ? Icons.location_off_outlined : Icons.check_circle_outline_rounded;
+
 String _label(CalItem item) => switch (item) {
       EventItem(:final event) => event.busy ? 'Busy' : (event.title ?? ''),
       HolidayItem(:final name) => name,
       BirthdayItem(:final user) => '${user.displayName}’s birthday',
-      ChallengeItem(:final day) => '${day.emoji ?? '🎯'} ${day.title} ✓',
+      ChallengeItem(:final day) => '${day.emoji ?? '🎯'} ${day.title}${day.unverified ? '' : ' ✓'}',
     };
 
 /// Compact one-line bar. Events are slabs in their colour (busy: hatched
@@ -96,7 +98,7 @@ class ItemBar extends StatelessWidget {
         (eventColor(event), onColor(eventColor(event)), event.repeat != null ? Icons.repeat_rounded : null),
       HolidayItem() => (Palette.paper, Palette.ink, Icons.celebration_outlined),
       BirthdayItem(:final user) => (user.colorValue, onColor(user.colorValue), Icons.cake_rounded),
-      ChallengeItem() => (Palette.paper, Palette.ink, Icons.check_circle_outline_rounded),
+      ChallengeItem(:final day) => (Palette.paper, Palette.ink, _checkInIcon(day)),
     };
     final small = height < 22;
     final text = Padding(
@@ -153,8 +155,8 @@ class ItemTile extends StatelessWidget {
       ChallengeItem(:final day) => (
           'All day',
           '${day.emoji ?? '🎯'} ${day.title}',
-          'You checked in',
-          _Swatch(color: Palette.paper, icon: Icons.check_circle_outline_rounded, iconColor: Palette.ink),
+          day.unverified ? 'You checked in, not location-checked' : 'You checked in',
+          _Swatch(color: Palette.paper, icon: _checkInIcon(day), iconColor: Palette.ink),
         ),
       EventItem(:final event) => (
           _when(event),

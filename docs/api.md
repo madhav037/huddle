@@ -220,7 +220,8 @@ touches events or groups. Days are in the calendar timezone (`APP_TZ`).
 `DELETE /challenges/:id/checkins/:day` → `{ok:true}` (my own)
 `POST /challenges/:id/photos` `{url, thumb_url?, public_id, caption?}` (after a Cloudinary upload via `/media/sign`) → photo
 `DELETE /challenges/:id/photos/:photoId` (uploader or owner) → `{ok:true}`
-`GET /challenges/days?from=YYYY-MM-DD&to=YYYY-MM-DD` → `[{challenge_id, title, emoji|null, day}]` my own check-ins, for the calendar.
+`GET /challenges/days?from=YYYY-MM-DD&to=YYYY-MM-DD` → `[{challenge_id, title, emoji|null, day, unverified}]` my own check-ins, for the calendar.
+  `unverified`: the challenge uses or has used the location check, but this day didn't pass it.
 ```
 Challenge = { id, owner_id, title, emoji|null, place|null, goal_per_week, start_day, end_day, reward|null, location_check,
               member_ids: [id] /* accepted, not the owner */, pending_ids: [id], my_status: "owner"|"accepted"|"pending" }

@@ -60,6 +60,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   DateTime get _selected => calendarSelectedDay.value;
   set _selected(DateTime d) => calendarSelectedDay.value = d;
   int? _only; // null = everyone, else one member's id
+  late final AppLifecycleListener _resume;
   int _jumps = 0; // part of the PageView key: a jump always rebuilds it at _basePage
 
   DateTime get _anchor => shiftPeriod(_view, _base, _page - _basePage);
@@ -73,6 +74,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     myChallengeDays.addListener(_rebuild);
     challengesChanged.addListener(_loadChallengeDays);
     _loadChallengeDays();
+    _resume = AppLifecycleListener(onResume: _loadChallengeDays);
     // Session.restore leaves members empty if the server was asleep at start.
     if (Session.instance.members.isEmpty) Session.instance.refreshMembers().ignore();
     _restoreView();
@@ -85,11 +87,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
     eventsChanged.removeListener(_data.clear);
     myChallengeDays.removeListener(_rebuild);
     challengesChanged.removeListener(_loadChallengeDays);
+    _resume.dispose();
     _pager.dispose();
     super.dispose();
   }
 
-  /// Quiet: challenges are extra, so a failure just leaves the calendar without them.
+  /// Quiet: challenges are extra, so a failure keeps what was there. Tried again on pull to
+  /// refresh, on Retry, and when the app comes back to the front.
   Future<void> _loadChallengeDays() async {
     final today = dateOnly(DateTime.now());
     try {
@@ -165,12 +169,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Future<void> _refresh(DateTime from, DateTime to) {
     Session.instance.refreshMembers().ignore(); // fresh live statuses too
+    _loadChallengeDays();
     return _data.refresh(from, to);
   }
 
   Widget? _status(DateTime from, DateTime to) {
     final err = _data.errorIn(from, to);
-    if (err != null) return ErrorStrip(error: err, onRetry: () => _data.retry(from, to));
+    if (err != null) {
+      return ErrorStrip(
+        error: err,
+        onRetry: () {
+          _loadChallengeDays();
+          _data.retry(from, to);
+        },
+      );
+    }
     if (_data.loadingIn(from, to) && !_data.loadedIn(from, to)) return const LoadingStrip();
     return null;
   }
@@ -274,7 +287,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       crew: crew(),
                       everyone: _only == null,
                       onOpen: _open,
-                      onNew: _plan)
+                      onNew: _plan,
+                      onReload: _loadChallengeDays)
                   : PageView.builder(
                       key: ValueKey((_view, _base, _jumps)),
                       controller: _pager,

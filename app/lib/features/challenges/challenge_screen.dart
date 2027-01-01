@@ -17,19 +17,22 @@ const _amber = Color(0xFFF2A541); // same amber as the + button and widget
 
 class ChallengeScreen extends StatefulWidget {
   final int id;
-  const ChallengeScreen(this.id, {super.key});
+  final ImagePicker? picker; // replaceable in tests
+  const ChallengeScreen(this.id, {super.key, this.picker});
   @override
   State<ChallengeScreen> createState() => _ChallengeScreenState();
 }
 
 class _ChallengeScreenState extends State<ChallengeScreen> {
   late Future<ChallengeDetail> _future = _load();
-  bool _busy = false;
+  bool _busy = false, _uploading = false;
 
   Future<ChallengeDetail> _load() async =>
       ChallengeDetail.fromJson(await Api.instance.get('/challenges/${widget.id}') as Map<String, dynamic>);
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+      });
 
   Future<void> _run(Future<void> Function() action, {bool pop = false}) async {
     setState(() => _busy = true);
@@ -69,15 +72,32 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
     if (d != null) await _checkIn(d);
   }
 
-  Future<void> _addPhoto() async {
-    final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 2000);
-    if (file == null) return;
+  /// Camera: take one and it uploads straight away. Gallery: pick an existing one.
+  Future<void> _addPhoto(ImageSource source) async {
+    final XFile? file;
+    try {
+      file = await (widget.picker ?? ImagePicker()).pickImage(source: source, imageQuality: 85, maxWidth: 2000);
+    } catch (_) {
+      if (mounted) toast(context, "Couldn't open that. Check the app's camera and photo permissions.");
+      return;
+    }
+    if (file == null || !mounted) return;
+    final picked = file;
+    setState(() => _uploading = true);
     await _run(() async {
-      final cloud = await uploadToCloudinary(file, 'image');
+      final Map<String, dynamic> cloud;
+      try {
+        cloud = await uploadToCloudinary(picked, 'image');
+      } on ApiException {
+        rethrow;
+      } catch (_) {
+        throw ApiException(0, "The photo didn't upload. Check your connection and try again.");
+      }
       final url = cloud['secure_url'] as String;
       await Api.instance.post('/challenges/${widget.id}/photos',
           {'url': url, 'thumb_url': thumbFor(url, 'photo'), 'public_id': cloud['public_id']});
     });
+    if (mounted) setState(() => _uploading = false);
   }
 
   Future<void> _confirm(String title, String body, String yes, Future<void> Function() action, {bool pop = false}) async {
@@ -245,12 +265,27 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
               child: Text('Invited: ${c.pendingIds.map(Session.instance.nameOf).join(', ')}', style: TextStyle(color: Palette.inkSoft)),
             ),
           const SizedBox(height: 24),
-          Row(children: [
-            Expanded(child: Text('Photos', style: HuddleTheme.display(24))),
-            TextButton.icon(onPressed: _busy ? null : _addPhoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Add')),
-          ]),
+          Text('Photos', style: HuddleTheme.display(24)),
           Text('Only people in this challenge see them.', style: TextStyle(color: Palette.inkSoft)),
           const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _addPhoto(ImageSource.camera),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('Camera'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _addPhoto(ImageSource.gallery),
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Gallery'),
+            ),
+          ]),
+          if (_uploading)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Uploading your photo…', style: TextStyle(color: Palette.inkSoft)),
+            ),
+          const SizedBox(height: 12),
           if (d.photos.isEmpty)
             const EmptyNote('No photos yet', 'Gym selfies welcome.')
           else
@@ -332,21 +367,77 @@ class _PhotoTile extends StatelessWidget {
       child: InkWell(
         onTap: () => showDialog<void>(
           context: context,
-          builder: (_) => Dialog(child: InteractiveViewer(child: Image.network(p.url, errorBuilder: (_, _, _) => const Padding(padding: EdgeInsets.all(24), child: Text("Couldn't load the photo."))))),
+          builder: (_) => _PhotoDialog(p),
         ),
         onLongPress: canDelete ? onDelete : null,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(
-            width: 104,
-            height: 104,
-            child: Image.network(p.thumbUrl ?? p.url, fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(color: Palette.paperDeep, child: const Icon(Icons.broken_image_outlined))),
-          ),
+        child: SizedBox(
+          width: 104,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 104,
+                height: 104,
+                child: Image.network(p.thumbUrl ?? p.url, fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(color: Palette.paperDeep, child: const Icon(Icons.broken_image_outlined))),
+              ),
+            ),
+            const SizedBox(height: 4),
+            ExcludeSemantics(
+              // already in the label above
+              child: Row(children: [
+                Avatar(Session.instance.memberById(p.userId), size: 18),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    Session.instance.nameOf(p.userId),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ]),
+            ),
+          ]),
         ),
       ),
     );
   }
+}
+
+/// The full photo, with who added it and when.
+class _PhotoDialog extends StatelessWidget {
+  final ChallengePhoto p;
+  const _PhotoDialog(this.p);
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              Avatar(Session.instance.memberById(p.userId), size: 34),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Added by ${Session.instance.nameOf(p.userId)}',
+                      overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if (p.createdAt case final at?)
+                    Text(DateFormat('d MMM yyyy, HH:mm').format(at), style: TextStyle(color: Palette.inkSoft)),
+                ]),
+              ),
+              IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded)),
+            ]),
+          ),
+          Flexible(
+            child: InteractiveViewer(
+              child: Image.network(p.url,
+                  errorBuilder: (_, _, _) => const Padding(padding: EdgeInsets.all(24), child: Text("Couldn't load the photo."))),
+            ),
+          ),
+          if (p.caption case final c?) Padding(padding: const EdgeInsets.all(12), child: Text(c)),
+        ]),
+      );
 }
 
 /// One person's row: name, stats and a GitHub-style grid (a column per week, Monday at the top).
