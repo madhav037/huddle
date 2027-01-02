@@ -12,6 +12,7 @@ import 'package:huddle/features/bets/new_bet_sheet.dart';
 import 'package:huddle/features/calendar/calendar_math.dart';
 import 'package:huddle/features/challenges/challenge_model.dart';
 import 'package:huddle/features/challenges/challenge_screen.dart';
+import 'package:huddle/features/friends/crew_screen.dart';
 import 'package:huddle/features/friends/groups.dart';
 
 import 'bet_fixtures.dart';
@@ -69,6 +70,31 @@ void main() {
     expect(find.text('Madhav'), findsOneWidget);
     expect(find.text('Hemang'), findsOneWidget);
     expect(find.text('Dare: 50 push-ups'), findsOneWidget);
+  });
+
+  testWidgets('a short dare still shows when the status line happens to contain it', (tester) async {
+    await pumpPhone(tester, Scaffold(body: BetCard(bet({'dare': 'Run', 'decider': 'auto', 'deadline': null}))));
+    expect(find.text('Dare: Run'), findsOneWidget);
+  });
+
+  testWidgets('a chip counts the bets waiting on me', (tester) async {
+    await withApi((_) => [betJson({'status': 'owed', 'winner': 'b'})], () => pumpPhone(tester, const BetsScreen()));
+    expect(find.text('Dare owed · 1'), findsOneWidget);
+    expect(find.text('Live'), findsOneWidget);
+  });
+
+  testWidgets('coming back to the app refreshes what is waiting on me', (tester) async {
+    var bets = <Object>[];
+    await withApi((r) => r.url.path == '/bets' ? bets : [], () async {
+      await pumpPhone(tester, const CrewScreen());
+      expect(betsNeedingMe.value, 0);
+      bets = [betJson({'status': 'deciding'})];
+      for (final s in ['inactive', 'hidden', 'paused', 'hidden', 'inactive', 'resumed']) {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.values.byName(s));
+      }
+      await tester.pumpAndSettle();
+    });
+    expect(betsNeedingMe.value, 1);
   });
 
   group('new bet', () {
@@ -130,6 +156,12 @@ void main() {
         'title': 'India wins', 'dare': 'Chai', 'emoji': null, 'secret': false,
         'side_a': [4], 'side_b': [2], 'decider': 'judge', 'judge_id': 3,
       });
+    });
+
+    testWidgets('Place bet stays above the phone navigation bar', (tester) async {
+      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(bottom: 144); // 48 at 3x
+      await withApi((_) => [], () => open(tester));
+      expect(tester.getBottomLeft(find.widgetWithText(FilledButton, 'Place bet')).dy, lessThanOrEqualTo(780 - 48));
     });
 
     testWidgets('a challenge bet offers only its members and sends no deadline or decider', (tester) async {

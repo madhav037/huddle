@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:huddle/core/models.dart';
 import 'package:huddle/core/session.dart';
 import 'package:huddle/features/bets/bet_screen.dart';
@@ -102,6 +104,27 @@ void main() {
     });
     expect(find.text('Called off'), findsOneWidget);
     expect(find.text('Accept'), findsNothing);
+  });
+
+  testWidgets('a bet cancelled while I look at it goes away', (tester) async {
+    login(2);
+    var gone = false;
+    await http.runWithClient(() async {
+      await pumpPhone(tester, const BetScreen(7));
+      gone = true;
+      await tester.tap(find.text('Accept'));
+      await tester.pumpAndSettle();
+    }, () => MockClient((r) async => gone
+        ? http.Response('{"error":"bet not found"}', 404)
+        : http.Response.bytes(utf8.encode(jsonEncode(r.url.path == '/bets' ? [] : betJson({'status': 'waiting', 'pending_ids': [2]}))), 200)));
+    expect(find.text('Accept'), findsNothing);
+    expect(find.text('This bet is gone.'), findsOneWidget);
+  });
+
+  testWidgets('a judge bet without a judge does not claim both sides decide', (tester) async {
+    await show(tester, 1, {'status': 'disputed', 'decider': 'judge'});
+    expect(find.text('Both sides agree on who won.'), findsNothing);
+    expect(find.text('A judge decides.'), findsOneWidget);
   });
 
   testWidgets('answers and reviews reach the server and the screen updates', (tester) async {

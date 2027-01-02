@@ -202,6 +202,8 @@ String statusLine(Bet b, int me, String Function(int) nameOf, {DateTime? now}) {
       if (b.judgeId != null) {
         return role == 'judge' ? 'You decide: who won?' : 'Waiting for ${nameOf(b.judgeId!)} to decide';
       }
+      // The judge dropped out, or a side never answered: nobody has disagreed.
+      if (b.status == 'disputed' && (b.decider != 'agree' || b.answerA == null || b.answerB == null)) return 'Needs a judge';
       if (b.status == 'disputed') return role == null ? "The two sides don't agree" : "You don't agree. Ask a judge?";
       if (role == null) return 'Waiting for both sides to say who won';
       return b.answerOf(role) == null ? 'Who won?' : 'Waiting for the other side';

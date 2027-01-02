@@ -140,8 +140,10 @@ class _NewBetState extends State<_NewBet> {
     final soft = TextStyle(color: Palette.inkSoft);
     final people = _people;
     final missing = _missing;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    // The sheet's own useSafeArea leaves out the bottom, where the phone's navigation bar is.
+    return SafeArea(
+      top: false,
+      minimum: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Flexible(
           child: SingleChildScrollView(

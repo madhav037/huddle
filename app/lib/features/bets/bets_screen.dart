@@ -32,6 +32,13 @@ class _BetsScreenState extends State<BetsScreen> {
     });
   }
 
+  /// "Dare owed · 1": how many in this group wait on me.
+  String _chip(int i, List<Bet> all) {
+    final me = Session.instance.user?.id ?? -1;
+    final n = all.where((b) => _groups[i].$2.contains(b.status) && needsMe(b, me)).length;
+    return n == 0 ? _groups[i].$1 : '${_groups[i].$1} · $n';
+  }
+
   Future<void> _new() async {
     if (await showNewBetSheet(context) == null || !mounted) return;
     setState(() => _group = 0);
@@ -49,18 +56,21 @@ class _BetsScreenState extends State<BetsScreen> {
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-          child: Wrap(spacing: 8, children: [
-            for (var i = 0; i < _groups.length; i++)
-              ChoiceChip(
-                label: Text(_groups[i].$1),
-                selected: _group == i,
-                showCheckmark: false,
-                selectedColor: Palette.ink,
-                side: inkSide,
-                labelStyle: TextStyle(color: _group == i ? Palette.paper : Palette.ink, fontWeight: FontWeight.w600),
-                onSelected: (_) => setState(() => _group = i),
-              ),
-          ]),
+          child: FutureBuilder(
+            future: _future,
+            builder: (context, snap) => Wrap(spacing: 8, children: [
+              for (var i = 0; i < _groups.length; i++)
+                ChoiceChip(
+                  label: Text(_chip(i, snap.data ?? const [])),
+                  selected: _group == i,
+                  showCheckmark: false,
+                  selectedColor: Palette.ink,
+                  side: inkSide,
+                  labelStyle: TextStyle(color: _group == i ? Palette.paper : Palette.ink, fontWeight: FontWeight.w600),
+                  onSelected: (_) => setState(() => _group = i),
+                ),
+            ]),
+          ),
         ),
         Expanded(
           child: AsyncView<List<Bet>>(
@@ -151,7 +161,7 @@ class BetCard extends StatelessWidget {
               decoration: BoxDecoration(color: Palette.paper, border: Border(top: inkSide)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 // While it is owed the status line already names the dare.
-                if (!line.contains(bet.dare))
+                if (bet.status != 'owed' || !line.endsWith(': ${bet.dare}'))
                   Text('Dare: ${bet.dare}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.inkSoft)),
                 Text(line,
                     maxLines: 2,

@@ -76,6 +76,8 @@
 	<string>ETP checks you're at your spot when you check in to a challenge that asks for it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ETP records sound with your short videos and voice notes for feature requests.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>ETP saves the card of a finished bet to your photos when you ask it to.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>ETP lets you pick photos and videos to add to a day.</string>
 </dict>

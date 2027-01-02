@@ -48,7 +48,10 @@ class _AppShellState extends State<AppShell> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
           child: Row(children: [
-            Expanded(child: Dock(selected: _tab, onSelect: (i) => setState(() => _tab = i))),
+            Expanded(child: Dock(selected: _tab, onSelect: (i) {
+              if (i == 3) fetchBets().ignore(); // Crew says how many bets wait on me
+              setState(() => _tab = i);
+            })),
             const SizedBox(width: 10),
             AddButton(onPressed: () => showAddSheet(context)),
           ]),

@@ -47,7 +47,15 @@ class _BetScreenState extends State<BetScreen> {
       if (mounted) setState(() => _bet = b);
     } on ApiException catch (e) {
       if (!mounted) return;
-      _bet == null ? setState(() => _error = e) : toast(context, e.message);
+      if (e.status == 404) {
+        // Cancelled, deleted, or no longer mine to see.
+        setState(() {
+          _bet = null;
+          _error = 'This bet is gone.';
+        });
+      } else {
+        _bet == null ? setState(() => _error = e) : toast(context, e.message);
+      }
     }
   }
 
@@ -263,6 +271,7 @@ class _BetScreenState extends State<BetScreen> {
           switch (b.decider) {
             'auto' => 'On the challenge "${b.challengeTitle ?? 'Deleted challenge'}". The side with more check-ins per person wins.',
             _ when b.judgeId != null => '${Session.instance.nameOf(b.judgeId!)} is the judge.',
+            'judge' => 'A judge decides.',
             _ => 'Both sides agree on who won.',
           },
           style: soft,

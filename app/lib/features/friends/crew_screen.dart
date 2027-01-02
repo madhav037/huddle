@@ -47,6 +47,21 @@ class CrewScreen extends StatefulWidget {
 class _CrewScreenState extends State<CrewScreen> {
   late Future<List<FriendList>> _lists = _load();
 
+  // iPhones get no push, so coming back to the app is when new bets show up.
+  late final _lifecycle = AppLifecycleListener(onResume: () => fetchBets().ignore());
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle; // starts listening
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   Future<List<FriendList>> _load() {
     fetchBets().ignore(); // only for the badge; the Bets screen shows its own errors
     return loadGroups();

@@ -58,8 +58,11 @@ void main() {
     check('Waiting for the other side', 1, {'status': 'deciding', 'answers': {'a': 'a', 'b': null}});
     check('Waiting for Asha to decide', 1, {'status': 'deciding', 'decider': 'judge', 'judge_id': 4});
     check('You decide: who won?', 4, {'status': 'disputed', 'judge_id': 4});
-    check("You don't agree. Ask a judge?", 1, {'status': 'disputed'});
-    check("The two sides don't agree", 4, {'status': 'disputed'});
+    const split = {'status': 'disputed', 'answers': {'a': 'a', 'b': 'b'}};
+    check("You don't agree. Ask a judge?", 1, split);
+    check("The two sides don't agree", 4, split);
+    check('Needs a judge', 1, {'status': 'disputed', 'decider': 'judge'}); // the judge dropped out
+    check('Needs a judge', 2, {'status': 'disputed', 'answers': {'a': 'a', 'b': null}}); // one side never answered
     check('You owe: 50 push-ups', 3, owed);
     check('Riya owes you: 50 push-ups', 1, owed);
     check('Riya owes: 50 push-ups', 4, owed);
