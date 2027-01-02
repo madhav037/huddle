@@ -119,7 +119,8 @@ export async function tick(now) {
   running = true;
   try {
     await runRules(now);
-    await settleBets(now);
+    // A bad bet row must not stop admin messages from going out.
+    await settleBets(now).catch((err) => console.error('settling bets failed:', err.message));
     await sendDue(now);
   } finally {
     running = false;
