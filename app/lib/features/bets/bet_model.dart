@@ -180,6 +180,11 @@ bool needsMe(Bet b, int me) {
   };
 }
 
+String scoreText(num n) => n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(1);
+
+/// What a side's score counts: an average per person once a side has more than one.
+String scoreUnit(Bet b) => b.sideA.length == 1 && b.sideB.length == 1 ? 'check-ins' : 'check-ins each';
+
 /// "Riya", "Riya & Hemang", "Riya, Asha & Hemang".
 String joinNames(Iterable<String> names) {
   final l = names.toList();

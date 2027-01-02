@@ -15,7 +15,8 @@ class Challenge {
   final String? emoji, place, reward;
   final String startDay, endDay;
   final List<int> memberIds, pendingIds;
-  final bool locationCheck; // check-ins only count at each person's own spot
+  final bool locationCheck; // check-ins only count at the pin, or at each person's own spot when there is none
+  final double? placeLat, placeLng; // one place for everyone
   final String myStatus; // owner | accepted | pending
 
   const Challenge({
@@ -31,6 +32,8 @@ class Challenge {
     this.memberIds = const [],
     this.pendingIds = const [],
     this.locationCheck = false,
+    this.placeLat,
+    this.placeLng,
     required this.myStatus,
   });
 
@@ -47,17 +50,44 @@ class Challenge {
         memberIds: _ids(j['member_ids'] ?? []),
         pendingIds: _ids(j['pending_ids'] ?? []),
         locationCheck: j['location_check'] as bool? ?? false,
+        placeLat: (j['place_lat'] as num?)?.toDouble(),
+        placeLng: (j['place_lng'] as num?)?.toDouble(),
         myStatus: j['my_status'] as String,
       );
 
   bool get pending => myStatus == 'pending';
   bool get isOwner => myStatus == 'owner';
+  bool get pinned => placeLat != null && placeLng != null;
 
   /// Owner first, then accepted members.
   List<int> get participants => [ownerId, ...memberIds];
 
   DateTime get start => parseDay(startDay);
   DateTime get end => parseDay(endDay);
+}
+
+final _link = RegExp(r'https?://\S+|\b(?:www\.|maps\.app\.goo\.gl/|goo\.gl/maps|maps\.apple(?:\.com)?/|maps\.google\.|google\.[a-z.]+/maps)\S*',
+    caseSensitive: false);
+
+/// The link inside [s]: Maps shares "Cult Fit https://...", and links typed by hand may miss the https.
+String? linkIn(String? s) => s == null ? null : _link.stringMatch(s);
+bool looksLikeUrl(String? s) => linkIn(s) != null;
+
+const pinnedPlace = 'Pinned place'; // the server uses the same words when a link has no name
+
+/// The challenge's place as text, never a raw link. Null when it has none.
+String? placeLabel(Challenge c) => c.place == null ? (c.pinned ? pinnedPlace : null) : (looksLikeUrl(c.place) ? pinnedPlace : c.place);
+
+/// [label] inside a sentence: "I'm at the pinned place".
+String placeWords(String? label) => label == null || label == pinnedPlace ? 'the pinned place' : label;
+
+Uri mapUrlAt(double lat, double lng) => Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': '$lat,$lng'});
+
+/// Opens the place in Maps: the pin, else the link an older app saved as the place.
+Uri? placeMapUrl(Challenge c) {
+  if (c.pinned) return mapUrlAt(c.placeLat!, c.placeLng!);
+  final link = linkIn(c.place);
+  return link == null ? null : Uri.tryParse(link.toLowerCase().startsWith('http') ? link : 'https://$link');
 }
 
 class Checkin {
@@ -108,7 +138,8 @@ class Spot {
   /// A changed spot only counts from the next day.
   bool activeOn(DateTime day) => activeFrom.compareTo(dayKey(day)) <= 0;
 
-  Uri get mapUrl => Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': '$lat,$lng'});
+  Uri get mapUrl => mapUrlAt(lat, lng);
+  bool get hasName => !looksLikeUrl(name); // some were saved with a link as the name
 }
 
 class ChallengeDetail {

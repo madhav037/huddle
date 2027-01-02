@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api.dart';
 import '../../core/session.dart';
@@ -67,7 +66,8 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
       });
 
   Future<void> _saveSpot(Challenge c, Spot? old) async {
-    final name = await showDialog<String>(context: context, builder: (_) => SpotDialog(initial: old?.name ?? c.place, changing: old != null));
+    final known = [?old?.name, ?c.place].where((n) => !looksLikeUrl(n)).firstOrNull;
+    final name = await showDialog<String>(context: context, builder: (_) => SpotDialog(initial: known, changing: old != null));
     if (name == null) return;
     await _run(() async {
       await Api.instance.post('/challenges/${widget.id}/spot', {'name': name, ...await whereAmI()});
@@ -183,6 +183,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
     final wentToday = d.daysOf(me).contains(dayKey(today));
     final won = winners(d, today);
     final spot = d.spotOf(me);
+    final place = placeLabel(c);
     final f = DateFormat('d MMM yyyy');
     return RefreshIndicator(
       color: Palette.ink,
@@ -197,11 +198,11 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
           [
             '${c.goalPerWeek} day${c.goalPerWeek == 1 ? '' : 's'} a week',
             '${f.format(c.start)} – ${f.format(c.end)}',
-            if (c.place != null) c.place!,
             if (c.locationCheck) 'location check',
           ].join(' · '),
           style: TextStyle(color: Palette.inkSoft, fontSize: 15),
         ),
+        if (place != null) Align(alignment: Alignment.centerLeft, child: PlaceLine(place, placeMapUrl(c))),
         if (c.reward != null) ...[
           const SizedBox(height: 12),
           Container(
@@ -230,10 +231,11 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
         const SizedBox(height: 18),
         if (c.pending)
           EmptyNote('You are invited',
-              'Join from the Challenges list to see check-ins and photos.${c.locationCheck ? ' You save your own spot, which the others can see, and can only check in there.' : ''}')
+              'Join from the Challenges list to see check-ins and photos.${!c.locationCheck ? '' : c.pinned ? ' You can only check in at ${placeWords(place)}, on the day.' : ' You save your own spot, which the others can see, and can only check in there.'}')
         else ...[
           if (!over && c.locationCheck)
             _SpotCheckIn(
+              pinnedAt: c.pinned ? placeWords(place) : null,
               spot: spot,
               started: started,
               // A day marked while the check was off can still be verified today.
@@ -249,7 +251,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
                 child: FilledButton.icon(
                   onPressed: _busy ? null : () => _checkIn(today),
                   icon: Icon(wentToday ? Icons.check_circle_rounded : Icons.fitness_center_rounded),
-                  label: Text(wentToday ? 'Checked in today' : (c.place != null ? "I'm at ${c.place}" : 'I did it today')),
+                  label: Text(wentToday ? 'Checked in today' : 'I did it today'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -273,7 +275,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
               ),
             ),
           const SizedBox(height: 18),
-          for (final id in c.participants) _PersonProgress(c, id, d.daysOf(id), today, c.locationCheck ? d.spotOf(id) : null, d.unverifiedDaysOf(id)),
+          for (final id in c.participants) _PersonProgress(c, id, d.daysOf(id), today, c.locationCheck && !c.pinned ? d.spotOf(id) : null, d.unverifiedDaysOf(id)),
           if (c.pendingIds.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -332,13 +334,15 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
   }
 }
 
-/// Check-in button for a location-checked challenge, or "save your spot" until I have one.
+/// Check-in button for a location-checked challenge: at the one pinned place, or at my own spot once I saved it.
 class _SpotCheckIn extends StatelessWidget {
+  final String? pinnedAt; // everyone's place; null when each person has their own spot
   final Spot? spot;
   final bool started, wentToday, busy;
   final DateTime today;
   final VoidCallback onCheckIn, onSaveSpot;
   const _SpotCheckIn({
+    required this.pinnedAt,
     required this.spot,
     required this.started,
     required this.wentToday,
@@ -352,7 +356,7 @@ class _SpotCheckIn extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = spot;
     final soft = TextStyle(color: Palette.inkSoft);
-    if (s == null) {
+    if (pinnedAt == null && s == null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text("Save your spot while you're there. After that you can only check in at that spot.", style: soft),
         const SizedBox(height: 8),
@@ -364,22 +368,26 @@ class _SpotCheckIn extends StatelessWidget {
         const SizedBox(height: 8),
       ]);
     }
-    final active = s.activeOn(today);
+    final active = pinnedAt != null || s!.activeOn(today);
+    final name = pinnedAt ?? (s!.hasName ? s.name : null);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (started)
         FilledButton.icon(
           onPressed: busy || wentToday || !active ? null : onCheckIn,
           icon: Icon(wentToday ? Icons.check_circle_rounded : Icons.where_to_vote_outlined),
           label: Text(
-            wentToday ? 'Checked in today' : (busy ? 'Finding you…' : "I'm at ${s.name}"),
+            wentToday ? 'Checked in today' : (busy ? 'Finding you…' : "I'm at ${name ?? 'my spot'}"),
             overflow: TextOverflow.ellipsis,
           ),
         ),
       const SizedBox(height: 4),
-      Row(children: [
-        Expanded(child: Text(active ? 'Only works near ${s.name}.' : 'Your new spot counts from tomorrow.', style: soft)),
-        TextButton(onPressed: busy ? null : onSaveSpot, child: const Text('Change spot')),
-      ]),
+      if (pinnedAt != null)
+        Text('Works within about 100 m of $pinnedAt.', style: soft)
+      else
+        Row(children: [
+          Expanded(child: Text(active ? 'Only works near ${name ?? 'your spot'}.' : 'Your new spot counts from tomorrow.', style: soft)),
+          TextButton(onPressed: busy ? null : onSaveSpot, child: const Text('Change spot')),
+        ]),
     ]);
   }
 }
@@ -496,12 +504,7 @@ class _PersonProgress extends StatelessWidget {
           Expanded(child: Text(Session.instance.nameOf(userId), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
         ]),
         if (spot case final s?)
-          TextButton.icon(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
-            onPressed: () => launchUrl(s.mapUrl, mode: LaunchMode.externalApplication),
-            icon: const Icon(Icons.place_outlined, size: 18),
-            label: Text(s.name, overflow: TextOverflow.ellipsis),
-          ),
+          PlaceLine(s.hasName ? s.name : (userId == Session.instance.user?.id ? 'Your spot' : 'Their spot'), s.mapUrl),
         const SizedBox(height: 6),
         Wrap(spacing: 14, children: [
           Text('${p.total} day${p.total == 1 ? '' : 's'}'),
