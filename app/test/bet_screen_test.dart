@@ -14,7 +14,7 @@ import 'package:huddle/features/memories/memories_screen.dart';
 import 'bet_fixtures.dart';
 
 const _actions = [
-  'Accept', 'Decline', 'Ask a judge', "I can't judge this", 'Change your answer', 'Post proof', 'Accept proof',
+  'Accept', 'Decline', 'Ask a judge', 'Pick a new judge', "I can't judge this", 'Change your answer', 'Post proof', 'Accept proof',
   'Not enough', 'Let it go', 'Share',
 ];
 
@@ -51,6 +51,9 @@ void main() {
     check('deciding, my side answered', 1,
         {'status': 'deciding', 'deadline': DateTime.now().toUtc().toIso8601String(), 'answers': {'a': 'a', 'b': null}}, ['Change your answer']);
     check('disputed', 1, {'status': 'disputed', 'answers': {'a': 'a', 'b': 'b'}}, ['Ask a judge', 'Change your answer']);
+    check('disputed, and the judge has been silent for days', 1,
+        {'status': 'disputed', 'judge_id': 4, 'judge_since': '2020-01-01T00:00:00.000Z', 'deadline': '2020-01-01T00:00:00.000Z',
+          'answers': {'a': 'a', 'b': 'b'}}, ['Pick a new judge', 'Change your answer']);
     check('dispute judge', 4, {'status': 'disputed', 'judge_id': 4, 'judge_since': DateTime.now().toUtc().toIso8601String()},
         ["I can't judge this"], whoWon: true);
     check('loser', 2, owed, ['Post proof']);
@@ -82,6 +85,23 @@ void main() {
     await show(tester, 1, {'decider': 'auto', 'deadline': null, 'challenge_id': 5, 'challenge_title': 'Gym', 'score_a': 4.0, 'score_b': 3.5});
     expect(find.text('4'), findsOneWidget);
     expect(find.text('3.5'), findsOneWidget);
+  });
+
+  testWidgets('scores the server hides are not shown', (tester) async {
+    await show(tester, 4, {'decider': 'auto', 'deadline': null, 'challenge_id': 5, 'challenge_title': 'Gym'});
+    expect(find.textContaining('check-ins each'), findsNothing);
+    expect(find.text('check-ins'), findsNothing);
+  });
+
+  testWidgets('accepting too late shows the bet as called off', (tester) async {
+    login(2);
+    await withApi((r) => r.url.path == '/bets' ? [] : betJson(r.method == 'POST' ? {'status': 'off'} : {'status': 'waiting', 'pending_ids': [2]}), () async {
+      await pumpPhone(tester, const BetScreen(7));
+      await tester.tap(find.text('Accept'));
+      await tester.pumpAndSettle();
+    });
+    expect(find.text('Called off'), findsOneWidget);
+    expect(find.text('Accept'), findsNothing);
   });
 
   testWidgets('answers and reviews reach the server and the screen updates', (tester) async {

@@ -160,14 +160,13 @@ bool canAnswer(Bet b, int me) => switch (myRole(b, me)) {
 
 const _silentDays = Duration(days: 3);
 
+/// Same rule as the server: a dispute without a judge, or three days without an answer since the
+/// later of the deadline and the judge being set.
 bool canAskJudge(Bet b, int me, DateTime now) {
-  if (myRole(b, me) == null) return false;
-  bool silentSince(DateTime? t) => t != null && !now.isBefore(t.add(_silentDays));
-  return switch (b.status) {
-    'disputed' => b.judgeId == null || silentSince(b.judgeSince),
-    'deciding' => silentSince(b.deadline),
-    _ => false,
-  };
+  if (myRole(b, me) == null || !b.deciding) return false;
+  if (b.status == 'disputed' && b.judgeId == null) return true;
+  final since = [?b.deadline, ?b.judgeSince];
+  return since.isNotEmpty && since.every((t) => !now.isBefore(t.add(_silentDays)));
 }
 
 bool needsMe(Bet b, int me) {

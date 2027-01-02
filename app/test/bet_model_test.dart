@@ -88,6 +88,11 @@ void main() {
     expect(ask({'status': 'deciding'}), [false, true]);
     expect(ask({'status': 'disputed', 'judge_id': 4, 'judge_since': d.toIso8601String()}), [false, true]);
     expect(ask({'status': 'live'}), [false, false]);
+    // The three days count from the later of the deadline and when the judge was set.
+    final before = d.subtract(const Duration(days: 9)).toIso8601String();
+    final after = d.add(const Duration(days: 1)).toIso8601String();
+    expect(ask({'status': 'disputed', 'judge_id': 4, 'judge_since': before}), [false, true]);
+    expect(ask({'status': 'deciding', 'decider': 'judge', 'judge_id': 4, 'judge_since': after}), [false, false]);
   });
 
   test('only the full list sets the dock count', () async {

@@ -299,7 +299,7 @@ class _BetScreenState extends State<BetScreen> {
     }
     final answered = b.answerOf(role) != null;
     if (canAskJudge(b, _me, DateTime.now())) {
-      out.add(FilledButton(onPressed: _busy ? null : () => _askJudge(b), child: const Text('Ask a judge')));
+      out.add(FilledButton(onPressed: _busy ? null : () => _askJudge(b), child: Text(b.judgeId == null ? 'Ask a judge' : 'Pick a new judge')));
     }
     if (canAnswer(b, _me)) {
       if (answered && !_changing) {
