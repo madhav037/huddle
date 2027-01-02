@@ -96,7 +96,11 @@ async function crewOf(db, id) {
   );
   return rows;
 }
+// Everyone in it was just told something, so their next reminder is 2 days from now.
+const justTold = (db, id, now) => db.query('UPDATE bet_people SET reminded_at = $2 WHERE bet_id = $1', [id, now]);
 const idsOf = (crew) => crew.map((p) => p.user_id);
+
+const owes = (b, p) => p.role !== 'judge' && p.role !== b.winner;
 
 async function callOff(db, b, crew) {
   await db.query("UPDATE bets SET status = 'off' WHERE id = $1", [b.id]);
@@ -109,6 +113,7 @@ async function decide(db, b, crew, winner, now) {
     `UPDATE bets SET status = $2, winner = $3, score_a = $4, score_b = $5, challenge_title = $6, decided_at = $7 WHERE id = $1`,
     [b.id, winner === 'even' ? 'even' : 'owed', winner, b.score_a, b.score_b, b.challenge_title, now]
   );
+  await justTold(db, b.id, now);
   if (winner === 'even') return [[idsOf(crew), `Even: nobody owes a dare for '${b.title}'`]];
   const on = (role) => crew.filter((p) => p.role === role && p.active);
   const losers = on(winner === 'a' ? 'b' : 'a');
@@ -149,6 +154,7 @@ async function advance(db, id, now) {
     }
     if (!over) return [];
     await db.query("UPDATE bets SET status = 'deciding' WHERE id = $1", [id]);
+    await justTold(db, id, now);
     const asked = crew.filter((p) => (p.role === 'judge') === (b.decider === 'judge'));
     return [[idsOf(asked), `Time's up: who won '${b.title}'?`]];
   }
@@ -162,14 +168,39 @@ async function advance(db, id, now) {
     await db.query("UPDATE bets SET status = 'disputed' WHERE id = $1", [id]);
     return [[idsOf(crew), `You don't agree on '${b.title}'. Ask a judge?`]];
   }
-  return [];
+
+  // Owed: done once every loser still around has an accepted proof or was let off.
+  const proven = (p) => p.let_off || b.proofs.some((f) => f.user_id === p.user_id && f.status === 'accepted');
+  if (!crew.filter((p) => owes(b, p) && p.active).every(proven)) return [];
+  await db.query("UPDATE bets SET status = 'done', done_at = $2 WHERE id = $1", [id, now]);
+  return [[idsOf(crew), `Done ✓ ${b.title}`]];
 }
 
-/** Scheduler step: moves every open bet on whose time has come. */
+/** Scheduler step: moves every open bet on whose time has come, then chases whoever is holding one up. */
 export async function settleBets(now = new Date()) {
   // shortcut: one small transaction per open bet per pass; pick out only the due ones if there are ever hundreds.
   const { rows } = await pool.query('SELECT id FROM bets WHERE status = ANY($1) ORDER BY id', [OPEN]);
   for (const { id } of rows) send(id, await tx((db) => advance(db, id, now)));
+  await remind(now);
+}
+
+// Every 2 days: losers without a proof, and whoever hasn't said who won. Setting reminded_at in the same
+// statement that picks them means two passes at once can't both send.
+async function remind(now) {
+  const { rows } = await pool.query(
+    `UPDATE bet_people p SET reminded_at = $1 FROM bets b
+     WHERE b.id = p.bet_id AND ${ACTIVE} AND p.reminded_at <= $1::timestamptz - interval '2 days' AND (
+       b.status = 'owed' AND p.role IN ('a', 'b') AND p.role <> b.winner
+         AND NOT EXISTS (SELECT 1 FROM bet_proofs f WHERE f.bet_id = b.id AND f.user_id = p.user_id AND f.status <> 'rejected')
+       OR b.status = 'deciding' AND b.decider = 'agree' AND p.role IN ('a', 'b')
+         AND NOT EXISTS (SELECT 1 FROM bet_people q JOIN users u ON u.id = q.user_id AND u.active
+                         WHERE q.bet_id = b.id AND q.role = p.role AND q.answer IS NOT NULL)
+       OR b.status IN ('deciding', 'disputed') AND p.role = 'judge' AND p.answer IS NULL)
+     RETURNING b.id, p.user_id, CASE WHEN b.status = 'owed' THEN 'Still owe: ' || b.dare
+       ELSE 'Still waiting: who won ''' || b.title || '''?' END AS text`,
+    [now]
+  );
+  for (const r of rows) send(r.id, [[[r.user_id], r.text]]);
 }
 
 /** Runs fn(db, bet, me) for someone who is in the bet, with the bet locked, then moves the bet on. */
@@ -304,9 +335,71 @@ routes.post('/bets/:id/judge', async (req, res) => {
     const known = await db.query('SELECT 1 FROM users WHERE id = $1 AND active', [judgeId]);
     if (!known.rows[0]) fail(400, 'unknown user');
     await db.query("DELETE FROM bet_people WHERE bet_id = $1 AND role = 'judge'", [b.id]);
-    await db.query("INSERT INTO bet_people (bet_id, user_id, role, status) VALUES ($1, $2, 'judge', 'accepted')", [b.id, judgeId]);
+    await db.query("INSERT INTO bet_people (bet_id, user_id, role, status, reminded_at) VALUES ($1, $2, 'judge', 'accepted', $3)", [b.id, judgeId, now]);
     await db.query("UPDATE bets SET status = 'disputed', judge_since = $2 WHERE id = $1", [b.id, now]);
     return [[[judgeId], `${me.display_name} asks you to judge: who won '${b.title}'?`]];
+  });
+  res.json(await loadBet(pool, req.user.id, id));
+});
+
+// ---- the dare ----
+
+const mustBeOwed = (b) => b.status === 'owed' || fail(409, 'nobody owes a dare on this bet now');
+
+// The upload itself goes to Cloudinary (POST /media/sign), like challenge photos.
+routes.post('/bets/:id/proofs', async (req, res) => {
+  const b = req.body;
+  const url = v.url(b.url, 'url');
+  const thumbUrl = has(b, 'thumb_url') ? v.url(b.thumb_url, 'thumb_url', { nullable: true }) : null;
+  const publicId = v.text(b.public_id, 'public_id', { max: 255 });
+  const kind = v.oneOf(b.kind, 'kind', ['image', 'video']);
+  const caption = has(b, 'caption') ? v.text(b.caption, 'caption', { max: 500, nullable: true }) : null;
+  const id = await act(req, async (db, bet, me) => {
+    mustBeOwed(bet);
+    if (!owes(bet, me)) fail(403, 'only the losing side posts proof');
+    const { rows } = await db.query(
+      "SELECT 1 FROM bet_proofs WHERE bet_id = $1 AND user_id = $2 AND status <> 'rejected'", [bet.id, me.user_id]
+    );
+    if (rows[0]) fail(409, 'you already posted your proof');
+    await db.query(
+      'INSERT INTO bet_proofs (bet_id, user_id, url, thumb_url, public_id, kind, caption) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [bet.id, me.user_id, url, thumbUrl, publicId, kind, caption]
+    );
+    const reviewers = (await crewOf(db, bet.id)).filter((p) => !owes(bet, p));
+    return [[idsOf(reviewers), `${me.display_name} posted proof for '${bet.title}'`]];
+  });
+  res.json(await loadBet(pool, req.user.id, id));
+});
+
+routes.post('/bets/:id/proofs/:proofId/review', async (req, res) => {
+  const proofId = v.idParam(req.params.proofId);
+  const ok = v.bool(req.body.ok, 'ok');
+  const note = has(req.body, 'note') ? v.text(req.body.note, 'note', { max: 200, nullable: true }) : null;
+  const id = await act(req, async (db, b, me, now) => {
+    mustBeOwed(b);
+    if (owes(b, me)) fail(403, 'only the winners or the judge can review a proof');
+    const proof = (await db.query('SELECT user_id, status FROM bet_proofs WHERE id = $1 AND bet_id = $2', [proofId, b.id])).rows[0];
+    if (!proof) fail(404, 'not found');
+    if (proof.status !== 'pending') fail(409, 'this proof was already reviewed');
+    await db.query('UPDATE bet_proofs SET status = $2, note = $3, reviewer_id = $4 WHERE id = $1', [
+      proofId, ok ? 'accepted' : 'rejected', note, me.user_id,
+    ]);
+    if (ok) return [];
+    await db.query('UPDATE bet_people SET reminded_at = $3 WHERE bet_id = $1 AND user_id = $2', [b.id, proof.user_id, now]);
+    return [[[proof.user_id], `${me.display_name} says not enough: '${note ?? b.title}'`]];
+  });
+  res.json(await loadBet(pool, req.user.id, id));
+});
+
+routes.post('/bets/:id/let-go', async (req, res) => {
+  const id = await act(req, async (db, b, me) => {
+    mustBeOwed(b);
+    if (me.role !== b.winner) fail(403, 'only the winners can let it go');
+    await db.query(
+      `UPDATE bet_people p SET let_off = true WHERE p.bet_id = $1 AND p.role IN ('a', 'b') AND p.role <> $2
+         AND NOT EXISTS (SELECT 1 FROM bet_proofs f WHERE f.bet_id = $1 AND f.user_id = p.user_id AND f.status = 'accepted')`,
+      [b.id, b.winner]
+    );
   });
   res.json(await loadBet(pool, req.user.id, id));
 });

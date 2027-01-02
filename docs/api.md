@@ -142,8 +142,8 @@ Visibility: media without event_id → all members (only the uploader if its eve
 
 ## Memory lane
 `GET /memories?before=YYYY-MM-DD&limit=20` → `{ on_this_day: [Memory], timeline: [Memory], next_before|null }`
-`Memory = { day, events: [EventView(full)], media: [Media] }` — past days (before today) that have
-visible media or visible plans/trips, newest first. `on_this_day` = same month+day in earlier
+`Memory = { day, events: [EventView(full)], media: [Media], bets: [Bet] }` — past days (before today) that have
+visible media, visible plans/trips or visible done bets (on their `done_at` day), newest first. `on_this_day` = same month+day in earlier
 years, or same day-of-month in earlier months of this year.
 
 ## Devices (push)

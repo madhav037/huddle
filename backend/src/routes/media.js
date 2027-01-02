@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { query } from '../db.js';
+import { pool, query } from '../db.js';
 import { canSee, mediaVisible, loadEvents, mediaEvent, MEDIA_COLS } from '../privacy.js';
+import { betVisible, loadBets } from './bets.js';
 import * as v from '../validate.js';
 import { fail, has } from '../validate.js';
 
@@ -89,13 +90,16 @@ export const appTz = () => process.env.APP_TZ || 'Asia/Kolkata';
 // 'YYYY-MM-DD' of a Date in timezone tz (en-CA formats dates that way). Throws on an unknown tz.
 export const dayIn = (tz, d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
 
-// Past days (strictly before $2) with visible media or visible plans/trips; $1 is the viewer, $3 the timezone.
+// Past days (strictly before $2) with visible media, visible plans/trips or visible done bets; $1 is the viewer, $3 the timezone.
 // A repeating plan/trip counts on its first occurrence's day only (series are not expanded here).
 const DAYS_CTE = `WITH d AS (
     SELECT m.day FROM media m WHERE m.day < $2::date AND ${mediaVisible('m', '$1')}
     UNION
     SELECT (e.starts_at AT TIME ZONE $3)::date FROM events e JOIN users u ON u.id = e.owner_id AND u.active
     WHERE e.kind IN ('plan', 'trip') AND (e.starts_at AT TIME ZONE $3)::date < $2::date AND ${canSee('e', '$1')}
+    UNION
+    SELECT (b.done_at AT TIME ZONE $3)::date FROM bets b
+    WHERE b.status = 'done' AND (b.done_at AT TIME ZONE $3)::date < $2::date AND ${betVisible('b', '$1')}
   )`;
 
 routes.get('/memories', async (req, res) => {
@@ -125,7 +129,7 @@ routes.get('/memories', async (req, res) => {
   ).rows.map((r) => r.day);
 
   const days = [...new Set([...timeline, ...onThisDay])];
-  const byDay = new Map(days.map((d) => [d, { day: d, events: [], media: [] }]));
+  const byDay = new Map(days.map((d) => [d, { day: d, events: [], media: [], bets: [] }]));
   if (days.length) {
     const events = await loadEvents(
       req.user.id,
@@ -139,6 +143,8 @@ routes.get('/memories', async (req, res) => {
       [req.user.id, days]
     );
     for (const m of media.rows) byDay.get(m.day).media.push(m);
+    const bets = await loadBets(pool, req.user.id, "b.status = 'done' AND (b.done_at AT TIME ZONE $3)::date = ANY($2::date[])", [days, tz]);
+    for (const b of bets) byDay.get(dayIn(tz, b.done_at)).bets.push(b);
   }
   res.json({
     on_this_day: onThisDay.map((d) => byDay.get(d)),

@@ -243,7 +243,7 @@ test('bets: a challenge bet settles from check-ins, averaged per person', () => 
   assert.deepEqual([r.status, r.winner, r.score_a, r.score_b], ['owed', 'a', 4, 3]);
   assert.ok(r.decided_at);
   const p = await pushed();
-  assert.deepEqual(got(p, /^You won! rb & rc owe you: 50 push-ups$/), [a.id]);
+  assert.deepEqual(got(p, /^You won! (rb & rc|rc & rb) owe you: 50 push-ups$/), [a.id]);
   assert.deepEqual(got(p, /^You lost\. Dare: 50 push-ups/), idsOf(b, mate));
   await settleBets();
   assert.deepEqual(await pushed(), [], 'only once');
@@ -400,4 +400,118 @@ test('bets: a dispute judge who is deactivated can be replaced at once', () => c
   await deactivate(judge);
   assert.equal((await a.ok('GET', `/bets/${bet.id}`)).judge_id, null);
   assert.equal((await a.ok('POST', `/bets/${bet.id}/judge`, { user_id: second.id })).judge_id, second.id);
+}));
+
+// ---- the dare ----
+
+const PROOF = { url: 'https://res.cloudinary.com/x/video/upload/p.mp4', public_id: 'huddle/p', kind: 'video', caption: 'done!' };
+// A bet side A has won.
+async function owedBet(a, sideB, extra = {}, others = []) {
+  const bet = await liveBet(a, sideB, extra, others);
+  await expire(bet);
+  await settleBets();
+  await a.ok('POST', `/bets/${bet.id}/answer`, { winner: 'a' });
+  return sideB[0].ok('POST', `/bets/${bet.id}/answer`, { winner: 'a' });
+}
+
+test('bets: every loser posts proof, a winner accepts it, done', () => crew(['pa', 'pb', 'pc', 'pm', 'px'], async ([a, b, second, mate, stranger], pushed) => {
+  const bet = await owedBet(a, [b, second], { side_a: [mate.id] }, [mate]);
+  assert.equal(bet.status, 'owed');
+  await pushed();
+  const post = (u, body = PROOF) => u.call('POST', `/bets/${bet.id}/proofs`, body);
+  const review = (u, proof, body) => u.call('POST', `/bets/${bet.id}/proofs/${proof.id}/review`, body);
+  assert.equal((await post(a)).status, 403, 'winners owe nothing');
+  assert.equal((await post(stranger)).status, 404);
+  assert.equal((await post(b, { ...PROOF, url: 'http://x' })).status, 400);
+  assert.equal((await post(b, { ...PROOF, kind: 'photo' })).status, 400);
+
+  const [first] = (await post(b)).body.proofs;
+  const { id, created_at, ...rest } = first;
+  assert.ok(id && created_at);
+  assert.deepEqual(rest, { user_id: b.id, url: PROOF.url, thumb_url: null, kind: 'video', caption: 'done!', status: 'pending', note: null });
+  assert.deepEqual(got(await pushed(), /^pb posted proof for 'India wins Sunday'$/), idsOf(a, mate));
+  assert.equal((await post(b)).status, 409, 'one at a time');
+  assert.equal((await review(second, first, { ok: true })).status, 403, 'losers do not review');
+  assert.equal((await review(a, { id: 999999 }, { ok: true })).status, 404);
+  assert.equal((await review(a, first, {})).status, 400);
+
+  const back = (await review(a, first, { ok: false, note: 'on camera' })).body;
+  assert.deepEqual([back.status, back.proofs[0].status, back.proofs[0].note], ['owed', 'rejected', 'on camera']);
+  assert.deepEqual((await pushed()), [{ to: b.id, body: "pa says not enough: 'on camera'" }]);
+  assert.equal((await review(a, first, { ok: true })).status, 409, 'already reviewed');
+
+  const again = (await post(b)).body.proofs.at(-1);
+  assert.equal((await review(mate, again, { ok: true })).body.status, 'owed', 'the other loser still owes');
+  assert.equal((await post(b)).status, 409, 'already accepted');
+  const last = (await post(second)).body.proofs.at(-1);
+  await pushed();
+  const done = (await review(a, last, { ok: true })).body;
+  assert.equal(done.status, 'done');
+  assert.ok(done.done_at);
+  assert.deepEqual(got(await pushed(), /^Done ✓ India wins Sunday$/), idsOf(a, b, second, mate));
+  assert.equal((await post(b)).status, 409);
+}));
+
+test('bets: winners can let it go', () => crew(['ea', 'eb', 'ec'], async ([a, b, second], pushed) => {
+  const bet = await owedBet(a, [b, second]);
+  const go = (u) => u.call('POST', `/bets/${bet.id}/let-go`);
+  assert.equal((await go(b)).status, 403);
+  const proof = (await b.ok('POST', `/bets/${bet.id}/proofs`, PROOF)).proofs[0];
+  await a.ok('POST', `/bets/${bet.id}/proofs/${proof.id}/review`, { ok: true });
+  await pushed();
+  const done = (await go(a)).body;
+  assert.deepEqual([done.status, done.let_off_ids], ['done', [second.id]]);
+  assert.deepEqual(got(await pushed(), /Done ✓/), idsOf(a, b, second));
+  assert.equal((await go(a)).status, 409);
+}));
+
+test('bets: a deactivated loser no longer holds the bet up', () => crew(['ha', 'hb', 'hc'], async ([a, b, second]) => {
+  const bet = await owedBet(a, [b, second]);
+  const proof = (await b.ok('POST', `/bets/${bet.id}/proofs`, PROOF)).proofs[0];
+  await a.ok('POST', `/bets/${bet.id}/proofs/${proof.id}/review`, { ok: true });
+  await deactivate(second);
+  await settleBets();
+  assert.equal((await a.ok('GET', `/bets/${bet.id}`)).status, 'done');
+}));
+
+test('bets: reminders every 2 days, never twice', () => crew(['ma', 'mb', 'mc', 'mj'], async ([a, b, second, judge], pushed) => {
+  const owed = await owedBet(a, [b, second]);
+  await b.ok('POST', `/bets/${owed.id}/proofs`, PROOF);
+  const asking = await liveBet(a, [b]);
+  await expire(asking);
+  const judged = await liveBet(a, [b], { decider: 'judge', judge_id: judge.id }, [judge]);
+  await expire(judged);
+  await settleBets();
+  await a.ok('POST', `/bets/${asking.id}/answer`, { winner: 'a' });
+  await pushed();
+  const at = async (days) => {
+    await Promise.all([settleBets(inDays(days)), settleBets(inDays(days))]);
+    const p = await pushed();
+    return [got(p, /^Still owe: 50 push-ups$/), got(p, /^Still waiting: who won/)];
+  };
+  const everyone = [[second.id], idsOf(b, judge)]; // not b for the dare: that proof is waiting for a winner
+  assert.deepEqual(await at(0), [[], []], 'they were only just told');
+  assert.deepEqual(await at(2.01), everyone);
+  assert.deepEqual(await at(3), [[], []]);
+  assert.deepEqual(await at(4.02), everyone);
+}));
+
+test('bets: done ones show in memories, secret ones only to those in them', () => crew(['ya', 'yb', 'yx'], async ([a, b, stranger]) => {
+  const day = shift(today(), -1);
+  const finished = async (extra) => {
+    const bet = await owedBet(a, [b], extra);
+    await a.ok('POST', `/bets/${bet.id}/let-go`);
+    // 00:30 in the calendar timezone is still the day before in UTC.
+    await db.query(`UPDATE bets SET done_at = ($2 || ' 00:30')::timestamp AT TIME ZONE 'Asia/Kolkata' WHERE id = $1`, [bet.id, day]);
+    return bet.id;
+  };
+  const secret = await finished({ secret: true });
+  const onDay = async (u) => (await u.ok('GET', '/memories')).timeline.find((m) => m.day === day);
+  assert.ok(!((await onDay(stranger))?.bets ?? []).some((x) => x.id === secret));
+  const open = await finished({});
+  const seen = (await onDay(stranger)).bets;
+  assert.ok(seen.some((x) => x.id === open && x.status === 'done'));
+  assert.ok(!seen.some((x) => x.id === secret));
+  assert.ok(!(await api('GET', '/memories', { token: adminToken })).body.timeline.some((m) => m.bets.some((x) => x.id === secret)));
+  assert.ok((await onDay(b)).bets.some((x) => x.id === secret));
 }));
