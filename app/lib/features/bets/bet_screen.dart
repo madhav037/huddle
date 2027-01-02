@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../challenges/challenge_model.dart' show Challenge;
 import '../friends/common.dart';
 import '../friends/groups.dart' show SecretTag;
 import '../media/media_thumb.dart';
@@ -31,6 +32,7 @@ class _BetScreenState extends State<BetScreen> {
   Bet? _bet;
   Object? _error;
   bool _busy = false;
+  bool _locationCheck = false; // the challenge only counts location-checked days
   bool _changing = false; // showing "Who won?" again after my side answered
   double? _upload;
 
@@ -45,6 +47,7 @@ class _BetScreenState extends State<BetScreen> {
     try {
       final b = Bet.fromJson(await Api.instance.get('/bets/${widget.id}') as Map<String, dynamic>);
       if (mounted) setState(() => _bet = b);
+      _loadRule(b).ignore();
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.status == 404) {
@@ -57,6 +60,13 @@ class _BetScreenState extends State<BetScreen> {
         _bet == null ? setState(() => _error = e) : toast(context, e.message);
       }
     }
+  }
+
+  /// The bet doesn't say whether its challenge checks locations. Without it (I'm not in the challenge, it's deleted) the line is left out.
+  Future<void> _loadRule(Bet b) async {
+    if (!b.isChallenge || b.challengeId == null) return;
+    final c = Challenge.fromJson(await Api.instance.get('/challenges/${b.challengeId}') as Map<String, dynamic>);
+    if (mounted) setState(() => _locationCheck = c.locationCheck);
   }
 
   /// Runs [action]; the server answers with the changed bet. [leave] is for when I'm no longer part of it.
@@ -269,7 +279,7 @@ class _BetScreenState extends State<BetScreen> {
         const SizedBox(height: 12),
         Text(
           switch (b.decider) {
-            'auto' => 'On the challenge "${b.challengeTitle ?? 'Deleted challenge'}". The side with more check-ins per person wins.',
+            'auto' => 'On the challenge "${b.challengeTitle ?? 'Deleted challenge'}". The side with more check-ins per person wins.${_locationCheck ? ' Only location-checked days count.' : ''}',
             _ when b.judgeId != null => '${Session.instance.nameOf(b.judgeId!)} is the judge.',
             'judge' => 'A judge decides.',
             _ => 'Both sides agree on who won.',
@@ -423,7 +433,7 @@ class _BetScreenState extends State<BetScreen> {
         (b.createdAt, '${Session.instance.nameOf(b.creatorId)} placed the bet'),
         if (b.decidedAt != null) (b.decidedAt!, b.winnerIds.isEmpty ? 'It was even' : '${_names(b.winnerIds)} won'),
         for (final p in b.proofs) (p.createdAt, '${Session.instance.nameOf(p.userId)} posted proof'),
-        if (b.doneAt != null && b.status == 'done') (b.doneAt!, 'Done'),
+        if (b.doneAt != null && b.status == 'done') (b.doneAt!, b.proofs.any((p) => p.accepted) ? 'Dare done ✓' : 'Let off the dare'),
       ]..sort((x, y) => x.$1.compareTo(y.$1));
 }
 
@@ -438,48 +448,63 @@ class _Board extends StatelessWidget {
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.fromBorderSide(inkSide)),
         child: IntrinsicHeight(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Expanded(child: _half(b.sideA, b.scoreA, b.winner == 'a')),
+            Expanded(child: _half('a', b.sideA, b.scoreA)),
             ColoredBox(color: Palette.ink, child: const SizedBox(width: 1.5)),
-            Expanded(child: _half(b.sideB, b.scoreB, b.winner == 'b')),
+            Expanded(child: _half('b', b.sideB, b.scoreB)),
           ]),
         ),
       );
 
-  Widget _half(List<int> ids, num? score, bool won) {
+  Widget _half(String side, List<int> ids, num? score) {
+    final won = b.winner == side;
     final fg = won ? _onAmber : Palette.ink;
     return Container(
       color: won ? _amber : Palette.paperDeep,
       padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (b.isChallenge && score != null) ...[
-          Text(score == score.roundToDouble() ? '${score.round()}' : score.toStringAsFixed(1), style: HuddleTheme.display(44, color: fg)),
-          Text(b.sideA.length == 1 && b.sideB.length == 1 ? 'check-ins' : 'check-ins each', style: TextStyle(color: fg)),
-          const SizedBox(height: 12),
-        ],
-        for (final id in ids)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(children: [
-              Avatar(Session.instance.memberById(id), size: 32),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(Session.instance.nameOf(id),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (b.isChallenge && score != null) ...[
+            Text(scoreText(score), style: HuddleTheme.display(44, color: fg)),
+            Text(scoreUnit(b), style: TextStyle(color: fg)),
+            const SizedBox(height: 12),
+          ],
+          for (final id in ids)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                Avatar(Session.instance.memberById(id), size: 32),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(Session.instance.nameOf(id),
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
-                  if (_note(id) case final n?) Text(n, style: TextStyle(color: won ? fg : Palette.inkSoft, fontSize: 13)),
-                ]),
-              ),
-            ]),
-          ),
-        if (won) Text('Won', style: HuddleTheme.display(18, color: fg)),
+                ),
+              ]),
+            ),
+        ]),
+        if (_status(side, ids) case final s?) Text(s, key: ValueKey('side-$side-status'), style: HuddleTheme.display(17, color: fg)),
       ]),
     );
   }
 
-  String? _note(int id) {
-    if (b.status == 'waiting') return b.pendingIds.contains(id) ? 'Not answered' : 'In';
-    if (b.letOffIds.contains(id)) return 'Let off';
-    if (!b.loserIds.contains(id)) return null;
-    return b.owingIds.contains(id) ? 'Owes the dare' : 'Did the dare';
+  /// One line for the whole side, naming people only when they stand differently.
+  String? _status(String side, List<int> ids) {
+    if (b.status == 'waiting') {
+      final missing = ids.where(b.pendingIds.contains).toList();
+      if (missing.isEmpty) return 'In';
+      return missing.length == ids.length ? 'Not answered' : 'Waiting for ${_names(missing)}';
+    }
+    if (b.winner == 'even') return 'Even';
+    if (b.winner == null) return null;
+    if (b.winner == side) return 'Won';
+    final owing = b.owingIds;
+    final letOff = ids.where(b.letOffIds.contains).toList();
+    final did = [for (final id in ids) if (!owing.contains(id) && !letOff.contains(id)) id];
+    final groups = [
+      (did, 'did the dare'),
+      (letOff, letOff.length == 1 ? 'was let off' : 'were let off'),
+      (owing, owing.length == 1 ? 'owes the dare' : 'owe the dare'),
+    ].where((g) => g.$1.isNotEmpty).toList();
+    if (groups.length > 1) return groups.map((g) => '${_names(g.$1)} ${g.$2}').join(' · ');
+    return letOff.isNotEmpty ? 'Let off' : '${groups.single.$2[0].toUpperCase()}${groups.single.$2.substring(1)}';
   }
 }

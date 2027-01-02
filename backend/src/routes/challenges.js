@@ -3,15 +3,16 @@
 // It never touches events or groups, so secret events/groups cannot leak through it.
 import { Router } from 'express';
 import { pool, query, tx } from '../db.js';
+import { isLink, resolvePlace } from '../places.js';
 import { notify } from '../push.js';
 import { appTz, dayIn } from './media.js';
 import * as v from '../validate.js';
-import { fail, has } from '../validate.js';
+import { HttpError, fail, has } from '../validate.js';
 
 export const routes = Router();
 
 // $1 = viewer. my_status is 'owner', 'accepted', 'pending' or null (not involved).
-const SQL = `SELECT c.id, c.owner_id, c.title, c.emoji, c.place, c.goal_per_week, c.start_day, c.end_day, c.reward, c.location_check,
+const SQL = `SELECT c.id, c.owner_id, c.title, c.emoji, c.place, c.place_lat, c.place_lng, c.goal_per_week, c.start_day, c.end_day, c.reward, c.location_check,
     coalesce((SELECT json_agg(m.user_id ORDER BY m.user_id) FROM challenge_members m
       WHERE m.challenge_id = c.id AND m.status = 'accepted'), '[]') AS member_ids,
     coalesce((SELECT json_agg(m.user_id ORDER BY m.user_id) FROM challenge_members m
@@ -57,7 +58,7 @@ async function setMembers(db, c, memberIds) {
   return added.rows.map((r) => r.user_id);
 }
 
-// ---- bets on a challenge: its dates and people can't change under them ----
+// ---- bets on a challenge: its dates, people and location rule can't change under them ----
 
 const OPEN_BETS = "b.challenge_id = $1 AND b.status IN ('waiting', 'live')";
 
@@ -77,12 +78,39 @@ function fields(b, partial) {
   if (want('emoji') && has(b, 'emoji')) out.emoji = v.text(b.emoji, 'emoji', { max: 16, nullable: true });
   if (want('place') && has(b, 'place')) out.place = v.text(b.place, 'place', { max: 80, nullable: true });
   if (want('reward') && has(b, 'reward')) out.reward = v.text(b.reward, 'reward', { max: 200, nullable: true });
+  if (has(b, 'place_lat') || has(b, 'place_lng')) {
+    out.place_lat = v.num(b.place_lat ?? null, 'place_lat', { min: -90, max: 90, nullable: true });
+    out.place_lng = v.num(b.place_lng ?? null, 'place_lng', { min: -180, max: 180, nullable: true });
+    if ((out.place_lat === null) !== (out.place_lng === null)) fail(400, 'place_lat and place_lng go together');
+  }
   if (has(b, 'location_check')) out.location_check = v.bool(b.location_check, 'location_check');
   if (want('goal_per_week')) out.goal_per_week = v.int(b.goal_per_week, 'goal_per_week', { min: 1, max: 7 });
   if (want('start_day')) out.start_day = v.day(b.start_day, 'start_day');
   if (want('end_day')) out.end_day = v.day(b.end_day, 'end_day');
   return out;
 }
+
+// Older apps put the Maps link itself in `place`: turn it into a pin and a name.
+async function pinFromLink(b) {
+  if (typeof b.place !== 'string' || !isLink(b.place) || has(b, 'place_lat') || has(b, 'place_lng')) return b;
+  try {
+    const { name, lat, lng } = await resolvePlace(b.place);
+    return { ...b, place: name ?? NO_NAME, place_lat: lat, place_lng: lng };
+  } catch (err) {
+    if (err instanceof HttpError) fail(400, err.message);
+    throw err;
+  }
+}
+
+const NO_NAME = 'Pinned place';
+// The place's name for a sentence, or null. Older rows can hold a link, which is never shown as text.
+const placeName = (c) => (c.place && c.place !== NO_NAME && !isLink(c.place) ? c.place : null);
+const placeText = (c) => placeName(c) ?? 'the pinned place';
+const isPinned = (c) => c.place_lat !== null;
+
+routes.post('/places/resolve', async (req, res) => {
+  res.json(await resolvePlace(v.text(req.body.link, 'link', { min: 0, max: 4000 })));
+});
 
 routes.get('/challenges', async (req, res) => {
   const { rows } = await query(
@@ -111,7 +139,7 @@ routes.get('/challenges/days', async (req, res) => {
 });
 
 routes.post('/challenges', async (req, res) => {
-  const f = fields(req.body, false);
+  const f = fields(await pinFromLink(req.body), false);
   if (f.end_day < f.start_day) fail(400, 'end_day must not be before start_day');
   const memberIds = v.ids(req.body.member_ids ?? [], 'member_ids');
   const { c, added } = await tx(async (db) => {
@@ -130,16 +158,22 @@ routes.post('/challenges', async (req, res) => {
 
 routes.patch('/challenges/:id', async (req, res) => {
   const id = v.idParam(req.params.id);
-  const f = fields(req.body, true);
+  // Read the link before taking any lock. A link that was already there is no change: older apps resend it.
+  const current = await getChallenge(pool, req.user.id, id);
+  if (current.owner_id !== req.user.id) fail(403, 'only the owner can do that');
+  const f = fields(req.body.place === current.place ? req.body : await pinFromLink(req.body), true);
   const memberIds = has(req.body, 'member_ids') ? v.ids(req.body.member_ids, 'member_ids') : undefined;
-  const { c, added, ruleChanged } = await tx(async (db) => {
+  const { c, added, ruleChanged, pinChanged } = await tx(async (db) => {
     await lock(db, id);
     const before = await getChallenge(db, req.user.id, id);
     if (before.owner_id !== req.user.id) fail(403, 'only the owner can do that');
     const start = f.start_day ?? before.start_day;
     const end = f.end_day ?? before.end_day;
     if (end < start) fail(400, 'end_day must not be before start_day');
-    if (start !== before.start_day || end !== before.end_day) refuseIfBets(await openBets(db, id));
+    const differs = (k) => has(f, k) && f[k] !== before[k];
+    const ruleChanged = differs('location_check');
+    const pinChanged = differs('place_lat') || differs('place_lng');
+    if (start !== before.start_day || end !== before.end_day || ruleChanged || pinChanged) refuseIfBets(await openBets(db, id));
     if (memberIds) {
       const { rows } = await db.query(
         `SELECT count(DISTINCT b.id)::int AS n FROM bets b JOIN bet_people p ON p.bet_id = b.id
@@ -157,14 +191,19 @@ routes.patch('/challenges/:id', async (req, res) => {
     }
     const added = memberIds ? await setMembers(db, before, memberIds) : [];
     const c = await getChallenge(db, req.user.id, id);
-    return { c, added, ruleChanged: c.location_check !== before.location_check };
+    return { c, added, ruleChanged, pinChanged };
   });
   notify(added, 'Challenge invite', `${req.user.display_name} invited you to ${c.title}`, { challenge_id: String(id) });
-  // There may be a bet on it, so the rule never changes quietly.
+  // The rule never changes quietly.
+  const ownSpot = "Save your spot next time you're there.";
   if (ruleChanged) {
     notify(c.member_ids, c.title, c.location_check
-      ? `${req.user.display_name} turned on the location check. Save your spot next time you're there.`
+      ? `${req.user.display_name} turned on the location check. ${isPinned(c) ? `Check in at ${placeText(c)}.` : ownSpot}`
       : `${req.user.display_name} turned off the location check.`, { challenge_id: String(id) });
+  } else if (pinChanged) {
+    notify(c.member_ids, c.title, isPinned(c)
+      ? `${req.user.display_name} moved the check-in place${placeName(c) ? ` to ${placeName(c)}` : ''}`
+      : `${req.user.display_name} removed the check-in place.${c.location_check ? ` ${ownSpot}` : ''}`, { challenge_id: String(id) });
   }
   res.json(c);
 });
@@ -263,6 +302,13 @@ export function metresBetween(a, b) {
   return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+function checkNear(pos, place, name) {
+  const away = metresBetween(pos, place);
+  if (away > SPOT_RADIUS_M + pos.accuracy) {
+    fail(400, `you're ${away < 1000 ? `${Math.round(away)} m` : `${(away / 1000).toFixed(1)} km`} from ${name}: check in when you get there`);
+  }
+}
+
 async function checkAtSpot(challengeId, userId, today, pos) {
   const { rows } = await query(
     'SELECT name, lat, lng, active_from FROM challenge_spots WHERE challenge_id = $1 AND user_id = $2', [challengeId, userId]
@@ -270,18 +316,16 @@ async function checkAtSpot(challengeId, userId, today, pos) {
   const spot = rows[0];
   if (!spot) fail(400, 'save your spot first');
   if (spot.active_from > today) fail(400, 'you changed your spot today: it counts from tomorrow');
-  const away = metresBetween(pos, spot);
-  if (away > SPOT_RADIUS_M + pos.accuracy) {
-    fail(400, `you're ${away < 1000 ? `${Math.round(away)} m` : `${(away / 1000).toFixed(1)} km`} from ${spot.name}: check in when you get there`);
-  }
+  checkNear(pos, spot, isLink(spot.name) ? 'your spot' : spot.name);
 }
 
-// Saves where I am now as my spot. The first one counts at once; a changed one from tomorrow, and the
-// others are told, so nobody can move their gym to wherever they happen to be.
+// Saves where I am now as my spot. The first one counts at once; a changed one from tomorrow. The
+// others are told either way, so nobody's gym is quietly wherever they happen to be.
 routes.post('/challenges/:id/spot', async (req, res) => {
   const id = v.idParam(req.params.id);
   const c = await participantOf(pool, req.user.id, id);
   if (!c.location_check) fail(400, 'this challenge has no location check');
+  if (isPinned(c)) fail(400, 'this challenge has one place for everyone');
   const name = v.text(req.body.name, 'name', { max: 80 });
   const pos = position(req.body);
   const today = dayIn(appTz(), new Date());
@@ -292,10 +336,9 @@ routes.post('/challenges/:id/spot', async (req, res) => {
      RETURNING user_id, name, lat, lng, active_from`,
     [id, req.user.id, name, pos.lat, pos.lng, today]
   );
-  if (rows[0].active_from > today) {
-    notify([c.owner_id, ...c.member_ids].filter((u) => u !== req.user.id), c.title,
-      `${req.user.display_name} changed their spot to ${name}`, { challenge_id: String(id) });
-  }
+  const [did, to] = rows[0].active_from > today ? ['changed', ' to '] : ['saved', ': '];
+  notify([c.owner_id, ...c.member_ids].filter((u) => u !== req.user.id), c.title,
+    `${req.user.display_name} ${did} their spot${isLink(name) ? '' : to + name}`, { challenge_id: String(id) });
   res.json(rows[0]);
 });
 
@@ -319,7 +362,9 @@ routes.post('/challenges/:id/checkins', async (req, res) => {
   if (day < c.start_day || day > c.end_day) fail(400, 'that day is outside the challenge');
   if (c.location_check) {
     if (day !== today) fail(400, 'with the location check you can only check in for today');
-    await checkAtSpot(id, req.user.id, today, position(req.body));
+    const pos = position(req.body);
+    if (isPinned(c)) checkNear(pos, { lat: c.place_lat, lng: c.place_lng }, placeText(c));
+    else await checkAtSpot(id, req.user.id, today, pos);
   }
   const { rows } = await query(
     `INSERT INTO challenge_checkins (challenge_id, user_id, day, minutes, verified) VALUES ($1, $2, $3, $4, $5)

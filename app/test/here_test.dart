@@ -6,6 +6,7 @@ import 'package:huddle/features/challenges/here.dart';
 
 class FakeGps extends GeolocatorPlatform {
   bool on = true, mocked = false, fails = false;
+  double accuracy = 18;
   LocationPermission permission = LocationPermission.whileInUse;
 
   @override
@@ -18,7 +19,7 @@ class FakeGps extends GeolocatorPlatform {
   Future<Position> getCurrentPosition({LocationSettings? locationSettings}) async {
     if (fails) throw Exception('no fix');
     return Position(
-      latitude: 12.9, longitude: 77.5, accuracy: 18, timestamp: DateTime(2027), altitude: 0, altitudeAccuracy: 0,
+      latitude: 12.9, longitude: 77.5, accuracy: accuracy, timestamp: DateTime(2027), altitude: 0, altitudeAccuracy: 0,
       heading: 0, headingAccuracy: 0, speed: 0, speedAccuracy: 0, isMocked: mocked,
     );
   }

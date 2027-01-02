@@ -77,6 +77,20 @@ void main() {
     expect(find.text('Dare: Run'), findsOneWidget);
   });
 
+  testWidgets('a running challenge bet shows its score; hidden or finished ones do not', (tester) async {
+    Future<void> card(Map<String, dynamic> over) =>
+        pumpPhone(tester, Scaffold(body: BetCard(bet({'decider': 'auto', 'deadline': null, 'score_a': 5.5, 'score_b': 3.0, ...over}))));
+    final score = find.textContaining('–', findRichText: true);
+    await card({'side_a': [1, 3]});
+    expect(find.text('5.5 – 3 check-ins each'), findsOneWidget);
+    await card({'score_a': 4});
+    expect(find.text('4 – 3 check-ins'), findsOneWidget);
+    await card({'score_a': null, 'score_b': null});
+    expect(score, findsNothing);
+    await card({'status': 'owed', 'winner': 'a'});
+    expect(score, findsNothing);
+  });
+
   testWidgets('a chip counts the bets waiting on me', (tester) async {
     await withApi((_) => [betJson({'status': 'owed', 'winner': 'b'})], () => pumpPhone(tester, const BetsScreen()));
     expect(find.text('Dare owed · 1'), findsOneWidget);

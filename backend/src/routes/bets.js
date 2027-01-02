@@ -25,8 +25,10 @@ const people = (where) => `coalesce((SELECT json_agg(p.user_id ORDER BY p.user_i
 const answer = (role) => `(SELECT p.answer FROM bet_people p WHERE p.bet_id = b.id AND p.role = '${role}'
       AND p.answer IS NOT NULL AND ${ACTIVE} ORDER BY p.answered_at DESC LIMIT 1)`;
 // Check-ins per person, so a team of 2 can take on a team of 4. Someone who left the challenge has none.
+// With the location check on, only days that passed it count.
 const average = (role) => `(SELECT count(k.day)::float8 / nullif(count(DISTINCT p.user_id), 0) FROM bet_people p
       LEFT JOIN challenge_checkins k ON k.challenge_id = c.id AND k.user_id = p.user_id AND k.day BETWEEN c.start_day AND c.end_day
+        AND (k.verified OR NOT c.location_check)
       WHERE p.bet_id = b.id AND p.role = '${role}' AND ${ACTIVE})`;
 
 const SQL = `SELECT b.id, b.creator_id, b.challenge_id,
@@ -77,12 +79,16 @@ function needsMe(b, me) {
 
 routes.get('/bets', async (req, res) => {
   const challengeId = req.query.challenge_id === undefined ? null : v.int(Number(req.query.challenge_id), 'challenge_id', { min: 1 });
-  const bets = await loadBets(pool, req.user.id, '($2::int IS NULL OR b.challenge_id = $2)', [challengeId]);
+  const where = '($2::int IS NULL OR b.challenge_id = $2)';
+  await settleDue(req.user.id, where, [challengeId]);
+  const bets = await loadBets(pool, req.user.id, where, [challengeId]);
   res.json(bets.sort((x, y) => needsMe(y, req.user.id) - needsMe(x, req.user.id)));
 });
 
 routes.get('/bets/:id', async (req, res) => {
-  res.json(await loadBet(pool, req.user.id, v.idParam(req.params.id)));
+  const id = v.idParam(req.params.id);
+  await settleDue(req.user.id, 'b.id = $2', [id]);
+  res.json(await loadBet(pool, req.user.id, id));
 });
 
 // ---- changing ----
@@ -175,6 +181,24 @@ async function advance(db, id, now) {
   if (!crew.filter((p) => owes(b, p) && p.active).every(proven)) return [];
   await db.query("UPDATE bets SET status = 'done', done_at = $2 WHERE id = $1", [id, now]);
   return [[idsOf(crew), `Done ✓ ${b.title}`]];
+}
+
+// Whoever opens a bet sees where it stands now, not where the last scheduler pass left it.
+// Picks only bets whose time is up, so a normal read locks nothing. Takes whereSql like loadBets.
+async function settleDue(viewerId, whereSql, params) {
+  const now = new Date();
+  const { rows } = await pool.query(
+    `SELECT b.id FROM bets b LEFT JOIN challenges c ON c.id = b.challenge_id
+     WHERE ${betVisible('b', '$1')} AND ${whereSql} AND b.status IN ('waiting', 'live')
+       AND CASE WHEN c.id IS NULL THEN b.decider = 'auto' OR b.deadline <= $3
+         ELSE c.end_day < $4::date - (b.status = 'live')::int END
+     ORDER BY b.id`,
+    [viewerId, ...params, now, dayIn(appTz(), now)]
+  );
+  for (const { id } of rows) {
+    // The scheduler tries again; one bad bet must not hide the others.
+    await tx((db) => advance(db, id, now)).then((pushes) => send(id, pushes), (err) => console.error(`bet ${id}:`, err.message));
+  }
 }
 
 /** Scheduler step: moves every open bet on whose time has come, then chases whoever is holding one up. */

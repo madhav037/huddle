@@ -202,11 +202,15 @@ the invite: strangers get 404, a pending invitee sees the card but no check-ins 
 touches events or groups. Days are in the calendar timezone (`APP_TZ`).
 
 `GET /challenges` → `[Challenge]` I own or am invited to (pending first, then latest end).
-`POST /challenges` `{title, emoji?, place?, goal_per_week: 1-7, start_day, end_day, reward?, location_check?, member_ids?}` → `Challenge`
+`POST /challenges` `{title, emoji?, place?, place_lat?, place_lng?, goal_per_week: 1-7, start_day, end_day, reward?, location_check?, member_ids?}` → `Challenge`
   Invitees get a push. `end_day` ≥ `start_day`. `reward` is free text ("loser buys dinner").
+  `place_lat` + `place_lng` pin one place for everyone; both null removes the pin, one alone → 400. If `place`
+  holds a link and no pin is sent, the server reads the link as `/places/resolve` does, stores the pin and
+  replaces `place` with the link's name or "Pinned place" (400 with that endpoint's message if it can't).
+  A PATCH that resends the link already stored leaves it alone.
 `PATCH /challenges/:id` (owner) any of the above → `Challenge`. New `member_ids` are invited; removed ones dropped.
 `DELETE /challenges/:id` (owner) → `{ok:true}`
-  While bets on it are `waiting` or `live`: deleting, changing `start_day`/`end_day`, or removing someone who is in
+  While bets on it are `waiting` or `live`: deleting, changing `start_day`/`end_day`, `location_check` or the pin, or removing someone who is in
   one of them → 409 "1 bet is running on this challenge" / "2 bets are running on this challenge".
 `POST /challenges/:id/accept` (pending invitee) → `Challenge`; pushes the owner.
 `POST /challenges/:id/decline` | `/leave` (not the owner) → `{ok:true}`; leaving also removes my check-ins and photos.
@@ -216,17 +220,20 @@ touches events or groups. Days are in the calendar timezone (`APP_TZ`).
   `day` defaults to today; not in the future, within start..end. Same day again just updates minutes.
   Check-ins can be added or removed until the day after `end_day`, then they are final (400).
   With `location_check` on: today only, and `{lat, lng, accuracy, mocked}` is required. Must be within
-  100 m (plus `accuracy`, at most 100 m) of my saved spot. The position is compared, never stored.
+  100 m (plus `accuracy`, at most 100 m) of the pinned place or, without a pin, my saved spot. The position is compared, never stored.
 `POST /challenges/:id/spot` `{name, lat, lng, accuracy, mocked}` (owner/accepted, `location_check` on) → `{user_id, name, lat, lng, active_from}`
   Saves my spot, visible to everyone in the challenge. The first counts today; a change counts from
-  tomorrow and pushes the others. Turning `location_check` on or off pushes the members.
+  tomorrow. Both push the others. 400 when the challenge has a pin. Turning `location_check` on or off, or
+  changing the pin, pushes the members.
+`POST /places/resolve` `{link}` → `{name|null, lat, lng}` from a Google Maps or Apple Maps link (short links too).
+  400: not a maps link, or no pin in it. 502: couldn't open it. The message is meant for the user.
 `DELETE /challenges/:id/checkins/:day` → `{ok:true}` (my own)
 `POST /challenges/:id/photos` `{url, thumb_url?, public_id, caption?}` (after a Cloudinary upload via `/media/sign`) → photo
 `DELETE /challenges/:id/photos/:photoId` (uploader or owner) → `{ok:true}`
 `GET /challenges/days?from=YYYY-MM-DD&to=YYYY-MM-DD` → `[{challenge_id, title, emoji|null, day, unverified}]` my own check-ins, for the calendar.
   `unverified`: the challenge uses or has used the location check, but this day didn't pass it.
 ```
-Challenge = { id, owner_id, title, emoji|null, place|null, goal_per_week, start_day, end_day, reward|null, location_check,
+Challenge = { id, owner_id, title, emoji|null, place|null, place_lat|null, place_lng|null /* both or neither */, goal_per_week, start_day, end_day, reward|null, location_check,
               member_ids: [id] /* accepted, not the owner */, pending_ids: [id], my_status: "owner"|"accepted"|"pending" }
 ```
 
@@ -237,6 +244,7 @@ so on are 404 for outsiders. On a challenge bet `deadline`, `decider` and `judge
 
 Endpoints (all need login; `404` when the bet is not visible to me):
 - `GET /bets?challenge_id=` → `[Bet]` visible to me; ones needing me first, then newest.
+  Reading bets (this and the next) first moves on any whose time is up, pushes included.
 - `GET /bets/:id` → `Bet`
 - `POST /bets` `{title ≤60, emoji?, dare ≤200, challenge_id?, side_a: [id] (teammates, creator added), side_b: [id] ≥1, deadline (required for free bets, future), decider?: "agree"|"judge" (free only, default "agree"), judge_id? (required for judge, not on a side), secret?: bool}` → `Bet`. Challenge bet: all people must be owner/accepted members, and today ≤ challenge `end_day` − 1.
 - `POST /bets/:id/accept` → `Bet`; last accept makes it `live`.
@@ -260,7 +268,7 @@ Bet = { id, creator_id, challenge_id|null, challenge_title|null, title, emoji|nu
         side_a: [id], side_b: [id], pending_ids: [id] /* incl. judge while pending */,
         answers: { a: "a"|"b"|"even"|null, b: "a"|"b"|"even"|null } /* agree mode */,
         judge_answer: "a"|"b"|"even"|null, judge_since|null /* ISO, when the current judge was set */,
-        winner: "a"|"b"|"even"|null, score_a: number|null, score_b: number|null /* challenge bets: live (null for people not in the bet), then final */,
+        winner: "a"|"b"|"even"|null, score_a: number|null, score_b: number|null /* challenge bets: live (null for people not in the bet), then final; with the location check on, only `verified` days count */,
         proofs: [{ id, user_id, url, thumb_url|null, kind: "image"|"video", caption|null,
                    status: "pending"|"accepted"|"rejected", note|null, created_at }],
         let_off_ids: [id], decided_at|null, done_at|null, created_at }

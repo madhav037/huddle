@@ -530,3 +530,46 @@ test('bets: outsiders see only the final score, or they could follow private che
   await settleBets();
   assert.deepEqual(await scores(stranger), [2, 0]);
 }));
+
+test('bets: with the location check on, only checked days count', () => crew(['qa', 'qb'], async ([a, b]) => {
+  const c = await challenge(a, [b]);
+  for (const u of [a, b]) await u.ok('POST', `/challenges/${c.id}/checkins`, { day: shift(today(), -1) });
+  const spot = { lat: 12.9, lng: 77.5, accuracy: 20, mocked: false };
+  const scores = async (id) => { const x = await a.ok('GET', `/bets/${id}`); return [x.score_a, x.score_b]; };
+  const bet = await a.ok('POST', '/bets', { title: 'Gym', dare: 'x', challenge_id: c.id, side_b: [b.id] });
+  await b.ok('POST', `/bets/${bet.id}/accept`);
+  assert.deepEqual(await scores(bet.id), [1, 1], 'no check: every day counts');
+  await db.query('UPDATE challenges SET location_check = true WHERE id = $1', [c.id]);
+  await a.ok('POST', `/challenges/${c.id}/spot`, { name: 'Cult', ...spot });
+  await a.ok('POST', `/challenges/${c.id}/checkins`, spot);
+  assert.deepEqual(await scores(bet.id), [1, 0]);
+}));
+
+test('bets: opening one that is due moves it on, without waiting for the scheduler', () => crew(['ia', 'ib', 'ix'], async ([a, b, stranger], pushed) => {
+  const late = async (bet) => db.query("UPDATE bets SET deadline = now() - interval '1 minute' WHERE id = $1", [bet.id]);
+  const one = await liveBet(a, [b]);
+  const two = await liveBet(a, [b]);
+  const hidden = await liveBet(a, [b], { secret: true });
+  const waiting = await a.ok('POST', '/bets', { ...FREE, deadline: inDays(1), side_b: [b.id] });
+  const later = await liveBet(a, [b]);
+  const c = await challenge(a, [b]);
+  const onC = await a.ok('POST', '/bets', { title: 'Gym', dare: 'x', challenge_id: c.id, side_b: [b.id] });
+  await b.ok('POST', `/bets/${onC.id}/accept`);
+  for (const x of [one, two, hidden, waiting]) await late(x);
+  await pushed();
+  assert.equal((await a.ok('GET', `/bets/${one.id}`)).status, 'deciding');
+  assert.deepEqual(got(await pushed(), /Time's up/), idsOf(a, b));
+  await stranger.ok('GET', '/bets');
+  const status = async (x) => (await db.query('SELECT status FROM bets WHERE id = $1', [x.id])).rows[0].status;
+  assert.deepEqual([await status(two), await status(waiting), await status(hidden)], ['deciding', 'off', 'live'], 'only bets the viewer can see');
+  const list = await a.ok('GET', '/bets');
+  const at = (x) => list.find((y) => y.id === x.id).status;
+  assert.deepEqual([at(two), at(hidden), at(waiting), at(later), at(onC)], ['deciding', 'deciding', 'off', 'live', 'live']);
+  await setEnd(c, shift(today(), -1));
+  assert.equal((await a.ok('GET', `/bets/${onC.id}`)).status, 'live', 'one day to log late');
+  await setEnd(c, shift(today(), -2));
+  assert.equal((await a.ok('GET', `/bets?challenge_id=${c.id}`))[0].status, 'even');
+  await pushed();
+  await a.ok('GET', '/bets');
+  assert.deepEqual(await pushed(), [], 'told once');
+}));

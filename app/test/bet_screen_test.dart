@@ -89,6 +89,43 @@ void main() {
     expect(find.text('3.5'), findsOneWidget);
   });
 
+  testWidgets('both sides end in one status line at the same height', (tester) async {
+    Future<void> lines(Map<String, dynamic> over, String a, String b) async {
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, 1, over);
+      final first = find.byKey(const ValueKey('side-a-status')), second = find.byKey(const ValueKey('side-b-status'));
+      expect([tester.widget<Text>(first).data, tester.widget<Text>(second).data], [a, b]);
+      expect(tester.getBottomLeft(first).dy, tester.getBottomLeft(second).dy);
+    }
+
+    await lines({...owed, 'side_a': [1, 3]}, 'Won', 'Owes the dare');
+    await lines({...owed, 'winner': 'b'}, 'Owes the dare', 'Won');
+    await lines({...owed, 'status': 'done', 'proofs': [proofJson(2, 'accepted')]}, 'Won', 'Did the dare');
+    await lines({'status': 'even', 'winner': 'even'}, 'Even', 'Even');
+    await lines({...owed, 'side_b': [2, 3], 'proofs': [proofJson(2, 'accepted')]}, 'Won', 'Hemang did the dare · Riya owes the dare');
+    await lines({...owed, 'side_b': [2, 3]}, 'Won', 'Owe the dare');
+  });
+
+  testWidgets('the timeline ends with the dare done, or let off', (tester) async {
+    await show(tester, 1, {...owed, 'status': 'done', 'done_at': '2027-01-06T10:00:00.000Z', 'proofs': [proofJson(2, 'accepted')]});
+    expect(find.textContaining('Dare done ✓'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, 1, {...owed, 'status': 'done', 'done_at': '2027-01-06T10:00:00.000Z', 'let_off_ids': [2]});
+    expect(find.textContaining('Dare done'), findsNothing);
+  });
+
+  testWidgets('a location-checked challenge bet says which days count', (tester) async {
+    for (final check in [true, false]) {
+      await tester.pumpWidget(const SizedBox());
+      login(1);
+      await withApi((r) => r.url.path == '/challenges/5'
+          ? {'id': 5, 'owner_id': 1, 'title': 'Gym', 'goal_per_week': 3, 'start_day': '2027-01-01', 'end_day': '2027-01-31',
+              'my_status': 'owner', 'location_check': check}
+          : betJson({'decider': 'auto', 'deadline': null, 'challenge_id': 5, 'challenge_title': 'Gym'}), () => pumpPhone(tester, const BetScreen(7)));
+      expect(find.textContaining('Only location-checked days count.'), check ? findsOneWidget : findsNothing);
+    }
+  });
+
   testWidgets('scores the server hides are not shown', (tester) async {
     await show(tester, 4, {'decider': 'auto', 'deadline': null, 'challenge_id': 5, 'challenge_title': 'Gym'});
     expect(find.textContaining('check-ins each'), findsNothing);
