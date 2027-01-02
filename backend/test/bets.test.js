@@ -515,3 +515,18 @@ test('bets: done ones show in memories, secret ones only to those in them', () =
   assert.ok(!(await api('GET', '/memories', { token: adminToken })).body.timeline.some((m) => m.bets.some((x) => x.id === secret)));
   assert.ok((await onDay(b)).bets.some((x) => x.id === secret));
 }));
+
+test('bets: outsiders see only the final score, or they could follow private check-ins', () => crew(['za', 'zb', 'zx'], async ([a, b, stranger]) => {
+  const c = await challenge(a, [b]);
+  const bet = await a.ok('POST', '/bets', { title: 'Gym', dare: 'chai', challenge_id: c.id, side_b: [b.id] });
+  await b.ok('POST', `/bets/${bet.id}/accept`);
+  await checkins(c, a, 2);
+  const scores = async (u) => { const x = await u.ok('GET', `/bets/${bet.id}`); return [x.score_a, x.score_b]; };
+  assert.deepEqual(await scores(b), [2, 0]);
+  assert.deepEqual(await scores(stranger), [null, null]);
+  const listed = (await stranger.ok('GET', '/bets')).find((x) => x.id === bet.id);
+  assert.deepEqual([listed.score_a, listed.score_b], [null, null]);
+  await setEnd(c, shift(today(), -2));
+  await settleBets();
+  assert.deepEqual(await scores(stranger), [2, 0]);
+}));

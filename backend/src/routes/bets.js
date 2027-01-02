@@ -49,7 +49,8 @@ export async function loadBets(db, viewerId, whereSql, params = []) {
   const { rows } = await db.query(
     `${SQL} WHERE ${betVisible('b', '$1')} AND ${whereSql} ORDER BY b.created_at DESC, b.id DESC`, [viewerId, ...params]
   );
-  return rows;
+  // A running score gives away who checked in on which day; outsiders get only the final one.
+  return rows.map((b) => (b.status === 'live' && ![...b.side_a, ...b.side_b].includes(viewerId) ? { ...b, score_a: null, score_b: null } : b));
 }
 
 async function loadBet(db, viewerId, id) {
