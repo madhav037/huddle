@@ -6,6 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../bets/bet_model.dart';
+import '../bets/bets_screen.dart';
+import '../bets/new_bet_sheet.dart';
 import '../calendar/calendar_math.dart';
 import '../friends/common.dart' hide onColor;
 import '../media/upload.dart';
@@ -24,12 +27,20 @@ class ChallengeScreen extends StatefulWidget {
 
 class _ChallengeScreenState extends State<ChallengeScreen> {
   late Future<ChallengeDetail> _future = _load();
+  late Future<List<Bet>> _bets = fetchBets(challengeId: widget.id)..ignore(); // shown only once the challenge has loaded
   bool _busy = false;
 
   Future<ChallengeDetail> _load() async =>
       ChallengeDetail.fromJson(await Api.instance.get('/challenges/${widget.id}') as Map<String, dynamic>);
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+        _bets = fetchBets(challengeId: widget.id)..ignore();
+      });
+
+  Future<void> _placeBet(Challenge c) async {
+    if (await showNewBetSheet(context, challenge: c) != null && mounted) _reload();
+  }
 
   Future<void> _run(Future<void> Function() action, {bool pop = false}) async {
     setState(() => _busy = true);
@@ -227,6 +238,12 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
             ])
           else if (!over && !started)
             Text('Starts ${f.format(c.start)}.', style: TextStyle(color: Palette.inkSoft)),
+          // The server takes check-ins until the end of the day after the last one.
+          if (over && !c.locationCheck && !today.isAfter(addDays(c.end, 1)))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(onPressed: _busy ? null : () => _pickPastDay(c), child: const Text('Log a day you missed')),
+            ),
           if (wentToday && !over)
             Align(
               alignment: Alignment.centerLeft,
@@ -243,6 +260,22 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
               padding: const EdgeInsets.only(top: 4),
               child: Text('Invited: ${c.pendingIds.map(Session.instance.nameOf).join(', ')}', style: TextStyle(color: Palette.inkSoft)),
             ),
+          const SizedBox(height: 24),
+          Row(children: [
+            Expanded(child: Text('Bets', style: HuddleTheme.display(24))),
+            if (canBetOn(c, today))
+              TextButton.icon(onPressed: () => _placeBet(c), icon: const Icon(Icons.add_rounded), label: const Text('Place a bet')),
+          ]),
+          const SizedBox(height: 8),
+          FutureBuilder(
+            future: _bets,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) return const SizedBox(height: 24);
+              if (snap.hasError) return Text("Bets didn't load. Pull down to try again.", style: TextStyle(color: Palette.inkSoft));
+              if (snap.data!.isEmpty) return Text('No bets on this one yet.', style: TextStyle(color: Palette.inkSoft));
+              return Column(children: [for (final b in snap.data!) BetCard(b, onClosed: () { if (mounted) _reload(); })]);
+            },
+          ),
           const SizedBox(height: 24),
           Row(children: [
             Expanded(child: Text('Photos', style: HuddleTheme.display(24))),

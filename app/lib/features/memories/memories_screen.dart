@@ -5,6 +5,8 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../bets/bet_screen.dart';
+import '../bets/done_card.dart';
 import '../events/event_detail_screen.dart';
 import '../friends/common.dart';
 import '../media/media_thumb.dart';
@@ -171,17 +173,21 @@ class _OnThisDay extends StatelessWidget {
               final m = memories[i];
               final cover = m.media.isEmpty ? null : m.media.first;
               final ev = m.events.where((e) => !e.busy).firstOrNull;
+              final bet = m.bets.firstOrNull;
+              final title = ev?.title ?? bet?.title;
               final slab = ev == null ? Palette.ink : parseHex(ev.color, Session.instance.colorOf(ev.ownerId));
               return Semantics(
                 button: true,
-                label: '${agoLabel(m.day, now)}, ${ev?.title ?? 'photos'}',
+                label: '${agoLabel(m.day, now)}, ${title ?? 'photos'}',
                 child: GestureDetector(
                   onTap: () => cover != null
                       ? openMediaViewer(context, m.media, 0)
                       : ev != null
                           ? Navigator.of(context)
                               .push(MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: ev.id, occurrenceStart: ev.startsAt, occurrenceEnd: ev.endsAt)))
-                          : null,
+                          : bet != null
+                              ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => BetScreen(bet.id)))
+                              : null,
                   child: Container(
                     width: 170,
                     clipBehavior: Clip.antiAlias,
@@ -202,8 +208,8 @@ class _OnThisDay extends StatelessWidget {
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(agoLabel(m.day, now),
                                 style: HuddleTheme.display(18, color: cover != null ? Palette.paper : onColor(slab))),
-                            if (ev?.title != null)
-                              Text(ev!.title!,
+                            if (title != null)
+                              Text(title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(color: cover != null ? Palette.paper : onColor(slab))),
@@ -256,6 +262,15 @@ class _DayEntry extends StatelessWidget {
           const SizedBox(height: 14),
           Mosaic(memory.media),
         ],
+        for (final b in memory.bets)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => BetScreen(b.id))),
+              child: DoneCard(b, compact: true),
+            ),
+          ),
         const SizedBox(height: 12),
         const Divider(),
       ]),
