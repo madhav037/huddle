@@ -154,6 +154,16 @@ class BetCard extends StatelessWidget {
                   ),
                   Expanded(child: _Side(bet, 'b')),
                 ]),
+                if (bet.isChallenge && bet.status == 'live' && bet.scoreA != null && bet.scoreB != null) ...[
+                  const SizedBox(height: 12),
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '${scoreText(bet.scoreA!)} – ${scoreText(bet.scoreB!)}', style: HuddleTheme.display(28)),
+                      TextSpan(text: ' ${scoreUnit(bet)}', style: TextStyle(color: Palette.inkSoft)),
+                    ]),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ]),
             ),
             Container(

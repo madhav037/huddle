@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api.dart';
@@ -7,8 +10,10 @@ import '../../core/theme.dart';
 import '../calendar/calendar_math.dart';
 import '../friends/common.dart';
 import '../friends/groups.dart' show formerMembers;
+import '../media/pick_media.dart' show askText;
 import 'challenge_model.dart';
 import 'challenge_screen.dart';
+import 'here.dart';
 
 /// Bumped after any challenge change so the calendar reloads its check-in items.
 final challengesChanged = ValueNotifier<int>(0);
@@ -147,7 +152,7 @@ class ChallengeCard extends StatelessWidget {
                       [
                         '${c.goalPerWeek} day${c.goalPerWeek == 1 ? '' : 's'} a week',
                         '${f.format(c.start)} – ${f.format(c.end)}',
-                        if (c.place != null) c.place!,
+                        ?placeLabel(c),
                         if (c.locationCheck) 'location check',
                       ].join(' · '),
                       maxLines: 2,
@@ -183,7 +188,7 @@ class _Editor extends StatefulWidget {
 class _EditorState extends State<_Editor> {
   late final _title = TextEditingController(text: widget.c?.title);
   late final _emoji = TextEditingController(text: widget.c?.emoji);
-  late final _place = TextEditingController(text: widget.c?.place);
+  late final _place = TextEditingController(text: looksLikeUrl(widget.c?.place) ? null : widget.c?.place);
   late final _reward = TextEditingController(text: widget.c?.reward);
   late int _goal = widget.c?.goalPerWeek ?? 5;
   late DateTime _start = widget.c?.start ?? dateOnly(DateTime.now());
@@ -193,8 +198,96 @@ class _EditorState extends State<_Editor> {
   bool _busy = false;
   String? _error;
 
+  late final ({double lat, double lng})? _savedPin =
+      widget.c?.pinned == true ? (lat: widget.c!.placeLat!, lng: widget.c!.placeLng!) : null;
+  late ({double lat, double lng})? _pin = _savedPin;
+  // An older app saved a link as the place. Kept as it is until it is pinned, renamed or removed.
+  late String? _oldLink = _savedPin == null ? linkIn(widget.c?.place) : null;
+  Timer? _typing;
+  int _pinTry = 0; // only the newest try may set the pin
+  bool _pinning = false, _fromField = false;
+  String? _pinError;
+
+  /// The place as it will read in a sentence once saved.
+  String get _placeWords => placeWords(_place.text.trim().isEmpty || looksLikeUrl(_place.text) ? null : _place.text.trim());
+
+  /// Runs one way of finding the pin. False when it failed or something newer replaced it.
+  Future<bool> _setPin(Future<({double lat, double lng, String? name})> Function() find, {bool fromField = false}) async {
+    final mine = ++_pinTry;
+    setState(() {
+      _pinning = true;
+      _fromField = fromField;
+      _pinError = null;
+    });
+    try {
+      final p = await find();
+      if (!mounted || mine != _pinTry) return false;
+      setState(() {
+        _pin = (lat: p.lat, lng: p.lng);
+        _oldLink = null;
+        final name = p.name?.trim() ?? '';
+        if (name.isNotEmpty || fromField) _place.text = name.characters.take(80).toString();
+      });
+      return true;
+    } on ApiException catch (e) {
+      if (mounted && mine == _pinTry) setState(() => _pinError = e.message);
+      return false;
+    } finally {
+      if (mounted && mine == _pinTry) setState(() => _pinning = false);
+    }
+  }
+
+  /// [text] is a link, or what Maps shares: a name with a link after it.
+  Future<bool> _pinLink(String text, {bool fromField = false}) => _setPin(() async {
+        final link = linkIn(text);
+        if (link == null) throw ApiException(0, "That isn't a Google Maps or Apple Maps link.");
+        final r = await Api.instance.post('/places/resolve', {'link': link}) as Map<String, dynamic>;
+        return (
+          lat: (r['lat'] as num).toDouble(),
+          lng: (r['lng'] as num).toDouble(),
+          name: r['name'] as String? ?? text.replaceFirst(link, ''),
+        );
+      }, fromField: fromField);
+
+  Future<void> _pinHere() => _setPin(() async {
+        final at = await whereAmI();
+        // Same limit as the server's check-ins: a vaguer pin would send everyone to the wrong place.
+        if ((at['accuracy'] as num) > 100) {
+          throw ApiException(0, 'Your location is too vague. Allow precise location, or move near a window and try again.');
+        }
+        return (lat: at['lat'] as double, lng: at['lng'] as double, name: null);
+      });
+
+  Future<void> _pasteLink() async {
+    var link = _oldLink;
+    if (link == null) {
+      try {
+        link = linkIn((await Clipboard.getData(Clipboard.kTextPlain))?.text);
+      } catch (_) {} // no clipboard access: they paste it themselves
+    }
+    if (!mounted) return;
+    final text = await askText(context,
+        title: 'Paste a Maps link', hint: 'In Maps, open the place, tap Share and copy the link', yes: 'Pin it', initial: link, maxLength: 2000);
+    if (text != null && text.trim().isNotEmpty && mounted) await _pinLink(text);
+  }
+
+  void _placeTyped(String text) {
+    _typing?.cancel();
+    setState(() {
+      _pinError = null;
+      if (_pinning && _fromField) {
+        _pinTry++; // that link is no longer in the field
+        _pinning = false;
+      }
+    });
+    if (looksLikeUrl(text)) {
+      _typing = Timer(const Duration(milliseconds: 600), () => _pinLink(text, fromField: true));
+    }
+  }
+
   @override
   void dispose() {
+    _typing?.cancel();
     for (final t in [_title, _emoji, _place, _reward]) {
       t.dispose();
     }
@@ -222,11 +315,16 @@ class _EditorState extends State<_Editor> {
   Future<void> _save() async {
     final title = _title.text.trim();
     if (title.isEmpty) return setState(() => _error = 'Give the challenge a name.');
+    if (looksLikeUrl(_place.text)) {
+      _typing?.cancel();
+      if (!await _pinLink(_place.text, fromField: true)) return;
+    }
     String? opt(TextEditingController t) => t.text.trim().isEmpty ? null : t.text.trim();
     final body = {
       'title': title,
       'emoji': opt(_emoji),
-      'place': opt(_place),
+      if (_oldLink == null || opt(_place) != null) 'place': opt(_place),
+      if (_pin != _savedPin) ...{'place_lat': _pin?.lat, 'place_lng': _pin?.lng},
       'reward': opt(_reward),
       'goal_per_week': _goal,
       'start_day': dayKey(_start),
@@ -273,7 +371,32 @@ class _EditorState extends State<_Editor> {
             const SizedBox(width: 12),
             Expanded(child: TextField(controller: _title, decoration: const InputDecoration(labelText: 'Name, e.g. Gym'), maxLength: 60, buildCounter: _noCounter)),
           ]),
-          TextField(controller: _place, decoration: const InputDecoration(labelText: 'Place (optional)'), maxLength: 80, buildCounter: _noCounter),
+          const SizedBox(height: 14),
+          const Text('Where', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _place,
+            decoration: const InputDecoration(labelText: 'Place (optional)'),
+            onChanged: _placeTyped,
+            // Names stop at 80; a pasted link must stay whole or it opens the wrong place.
+            inputFormatters: [
+              TextInputFormatter.withFunction(
+                  (old, now) => looksLikeUrl(now.text) ? now : LengthLimitingTextInputFormatter(80).formatEditUpdate(old, now)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          _pinRow(),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Location check', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(_pin != null
+                ? 'Everyone checks in at $_placeWords, on the day.'
+                : 'Everyone saves their own spot, like their gym, and can only check in there, on the day.'),
+            value: _locationCheck,
+            activeThumbColor: Palette.paper,
+            activeTrackColor: Palette.ink,
+            onChanged: (v) => setState(() => _locationCheck = v),
+          ),
           const SizedBox(height: 14),
           Text('Goal: days per week', style: const TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
@@ -287,15 +410,6 @@ class _EditorState extends State<_Editor> {
             OutlinedButton(onPressed: () => _pick(false), child: Text('To ${f.format(_end)}')),
           ]),
           TextField(controller: _reward, decoration: const InputDecoration(labelText: 'Reward or bet (optional), e.g. loser buys dinner'), maxLength: 200, buildCounter: _noCounter),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Location check', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Everyone saves their own spot, like their gym, and can only check in there, on the day.'),
-            value: _locationCheck,
-            activeThumbColor: Palette.paper,
-            activeTrackColor: Palette.ink,
-            onChanged: (v) => setState(() => _locationCheck = v),
-          ),
           const SizedBox(height: 10),
           const Text('Who is in?', style: TextStyle(fontWeight: FontWeight.w700)),
           Text('They get an invite. Only people in the challenge see it.', style: TextStyle(color: Palette.inkSoft)),
@@ -318,11 +432,47 @@ class _EditorState extends State<_Editor> {
           FormError(_error),
           SizedBox(
             width: double.infinity,
-            child: FilledButton(onPressed: _busy ? null : _save, child: Text(widget.c == null ? 'Start challenge' : 'Save')),
+            child: FilledButton(onPressed: _busy || _pinning ? null : _save, child: Text(widget.c == null ? 'Start challenge' : 'Save')),
           ),
         ]),
       ),
     );
+  }
+
+  Widget _pinRow() {
+    final soft = TextStyle(color: Palette.inkSoft);
+    final remove = TextButton(
+      onPressed: () => setState(() {
+        _pin = null;
+        _oldLink = null;
+      }),
+      child: const Text('Remove'),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (_pinning)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Text('Finding the place…', style: soft))
+      else if (_pin case final p?)
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+          const Icon(Icons.place_rounded, size: 20, color: Palette.tomato),
+          const Text('Pinned', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(width: 4),
+          TextButton(onPressed: () => openMaps(mapUrlAt(p.lat, p.lng)), child: const Text('Open in Maps')),
+          remove,
+        ])
+      else ...[
+        if (_oldLink != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('This place is only a link. Pin it so everyone can check in there.', style: soft),
+          ),
+        Wrap(spacing: 4, children: [
+          TextButton.icon(onPressed: _pasteLink, icon: const Icon(Icons.link_rounded, size: 20), label: const Text('Paste a Maps link')),
+          TextButton.icon(onPressed: _pinHere, icon: const Icon(Icons.my_location_rounded, size: 20), label: const Text('Use where I am now')),
+          if (_oldLink != null) remove,
+        ]),
+      ],
+      FormError(_pinError),
+    ]);
   }
 
   static Widget? _noCounter(BuildContext _, {required int currentLength, required bool isFocused, required int? maxLength}) => null;

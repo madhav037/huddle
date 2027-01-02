@@ -82,8 +82,8 @@ Future<bool> _shortEnough(XFile f) async {
 }
 
 /// A one-field dialog. Null when cancelled; '' when left empty.
-Future<String?> askText(BuildContext context, {required String title, required String hint, required String yes}) {
-  final ctrl = TextEditingController();
+Future<String?> askText(BuildContext context, {required String title, required String hint, required String yes, String? initial, int maxLength = 200}) {
+  final ctrl = TextEditingController(text: initial);
   return showDialog<String>(
     context: context,
     builder: (c) => AlertDialog(
@@ -91,8 +91,8 @@ Future<String?> askText(BuildContext context, {required String title, required S
       content: TextField(
         controller: ctrl,
         autofocus: true,
-        maxLength: 200,
-        decoration: InputDecoration(hintText: hint),
+        maxLength: maxLength,
+        decoration: InputDecoration(hintText: hint, hintMaxLines: 3),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
