@@ -6,6 +6,7 @@ import { routes as media } from './routes/media.js';
 import { routes as featureRequests, hookRoutes } from './routes/feature-requests.js';
 import { routes as messages } from './routes/messages.js';
 import { routes as challenges } from './routes/challenges.js';
+import { routes as bets } from './routes/bets.js';
 import { HttpError } from './validate.js';
 
 export const app = express();
@@ -32,6 +33,7 @@ app.use(media);
 app.use(featureRequests);
 app.use(messages);
 app.use(challenges);
+app.use(bets);
 
 app.use((req, res) => res.status(404).json({ error: 'not found' }));
 

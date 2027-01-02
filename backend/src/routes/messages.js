@@ -8,6 +8,7 @@ import { notify } from '../push.js';
 import { requireAdmin } from '../users.js';
 import * as v from '../validate.js';
 import { fail, has } from '../validate.js';
+import { settleBets } from './bets.js';
 import { appTz } from './media.js';
 
 export const routes = Router();
@@ -112,12 +113,13 @@ export async function runRules(now) {
 }
 
 let running = false;
-/** One scheduler pass: rules first, so their messages go out in the same pass. */
+/** One scheduler pass: rules first, so their messages go out in the same pass; bets in between. */
 export async function tick(now) {
   if (running) return;
   running = true;
   try {
     await runRules(now);
+    await settleBets(now);
     await sendDue(now);
   } finally {
     running = false;

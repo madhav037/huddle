@@ -57,6 +57,19 @@ async function setMembers(db, c, memberIds) {
   return added.rows.map((r) => r.user_id);
 }
 
+// ---- bets on a challenge: its dates and people can't change under them ----
+
+const OPEN_BETS = "b.challenge_id = $1 AND b.status IN ('waiting', 'live')";
+
+async function openBets(db, challengeId) {
+  return (await db.query(`SELECT count(*)::int AS n FROM bets b WHERE ${OPEN_BETS}`, [challengeId])).rows[0].n;
+}
+
+const refuseIfBets = (n) => n > 0 && fail(409, `${n} ${n === 1 ? 'bet is' : 'bets are'} running on this challenge`);
+
+// Waits for a bet being placed right now (it holds the row), so the check can't miss it.
+const lock = (db, id) => db.query('SELECT 1 FROM challenges WHERE id = $1 FOR UPDATE', [id]);
+
 function fields(b, partial) {
   const out = {};
   const want = (k) => !partial || has(b, k);
@@ -117,11 +130,22 @@ routes.patch('/challenges/:id', async (req, res) => {
   const f = fields(req.body, true);
   const memberIds = has(req.body, 'member_ids') ? v.ids(req.body.member_ids, 'member_ids') : undefined;
   const { c, added, ruleChanged } = await tx(async (db) => {
+    await lock(db, id);
     const before = await getChallenge(db, req.user.id, id);
     if (before.owner_id !== req.user.id) fail(403, 'only the owner can do that');
     const start = f.start_day ?? before.start_day;
     const end = f.end_day ?? before.end_day;
     if (end < start) fail(400, 'end_day must not be before start_day');
+    if (start !== before.start_day || end !== before.end_day) refuseIfBets(await openBets(db, id));
+    if (memberIds) {
+      const { rows } = await db.query(
+        `SELECT count(DISTINCT b.id)::int AS n FROM bets b JOIN bet_people p ON p.bet_id = b.id
+         JOIN challenge_members m ON m.challenge_id = b.challenge_id AND m.user_id = p.user_id
+         WHERE ${OPEN_BETS} AND NOT (p.user_id = ANY($2::int[]))`,
+        [id, memberIds]
+      );
+      refuseIfBets(rows[0].n);
+    }
     const cols = Object.keys(f);
     if (cols.length) {
       await db.query(`UPDATE challenges SET ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [
@@ -144,9 +168,13 @@ routes.patch('/challenges/:id', async (req, res) => {
 
 routes.delete('/challenges/:id', async (req, res) => {
   const id = v.idParam(req.params.id);
-  const c = await getChallenge(pool, req.user.id, id);
-  if (c.owner_id !== req.user.id) fail(403, 'only the owner can do that');
-  await query('DELETE FROM challenges WHERE id = $1', [id]);
+  await tx(async (db) => {
+    await lock(db, id);
+    const c = await getChallenge(db, req.user.id, id);
+    if (c.owner_id !== req.user.id) fail(403, 'only the owner can do that');
+    refuseIfBets(await openBets(db, id));
+    await db.query('DELETE FROM challenges WHERE id = $1', [id]);
+  });
   res.json({ ok: true });
 });
 
@@ -268,6 +296,14 @@ routes.post('/challenges/:id/spot', async (req, res) => {
   res.json(rows[0]);
 });
 
+// One day after the end to log late, then check-ins are final: bets are settled on them.
+export function isFrozen(c, today) {
+  return today > new Date(Date.parse(`${c.end_day}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+}
+function notFrozen(c, today) {
+  if (isFrozen(c, today)) fail(400, 'this challenge is finished: its check-ins are final');
+}
+
 // Check in for a day (default today in the group's timezone). Repeating a day just updates minutes.
 routes.post('/challenges/:id/checkins', async (req, res) => {
   const id = v.idParam(req.params.id);
@@ -275,6 +311,7 @@ routes.post('/challenges/:id/checkins', async (req, res) => {
   const today = dayIn(appTz(), new Date());
   const day = has(req.body, 'day') ? v.day(req.body.day, 'day') : today;
   const minutes = has(req.body, 'minutes') ? v.int(req.body.minutes, 'minutes', { min: 1, max: 1440, nullable: true }) : null;
+  notFrozen(c, today);
   if (day > today) fail(400, "you can't check in for a future day");
   if (day < c.start_day || day > c.end_day) fail(400, 'that day is outside the challenge');
   if (c.location_check) {
@@ -293,7 +330,7 @@ routes.post('/challenges/:id/checkins', async (req, res) => {
 routes.delete('/challenges/:id/checkins/:day', async (req, res) => {
   const id = v.idParam(req.params.id);
   const day = v.day(req.params.day, 'day');
-  await participantOf(pool, req.user.id, id);
+  notFrozen(await participantOf(pool, req.user.id, id), dayIn(appTz(), new Date()));
   await query('DELETE FROM challenge_checkins WHERE challenge_id = $1 AND user_id = $2 AND day = $3', [id, req.user.id, day]);
   res.json({ ok: true });
 });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, makeUser, adminToken, db, push } from './helpers.js';
-import { metresBetween } from '../src/routes/challenges.js';
+const { metresBetween } = await import('../src/routes/challenges.js'); // dynamic: db.js must load after helpers sets DATABASE_URL
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const shift = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
