@@ -405,10 +405,11 @@ class _EditorState extends State<_Editor> {
               ChoiceChip(label: Text('$n'), selected: _goal == n, onSelected: (_) => setState(() => _goal = n)),
           ]),
           const SizedBox(height: 10),
-          Wrap(spacing: 8, children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton(onPressed: () => _pick(true), child: Text('From ${f.format(_start)}')),
             OutlinedButton(onPressed: () => _pick(false), child: Text('To ${f.format(_end)}')),
           ]),
+          const SizedBox(height: 18),
           TextField(controller: _reward, decoration: const InputDecoration(labelText: 'Reward or bet (optional), e.g. loser buys dinner'), maxLength: 200, buildCounter: _noCounter),
           const SizedBox(height: 10),
           const Text('Who is in?', style: TextStyle(fontWeight: FontWeight.w700)),
