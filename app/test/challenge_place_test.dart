@@ -62,9 +62,9 @@ void main() {
     Session.instance.members = [];
   });
 
-  testWidgets('list card: a link shows as a pinned place', (tester) async {
+  testWidgets('list card: an unpinned link shows as a Maps link', (tester) async {
     await _pump(tester, Scaffold(body: ChallengeCard(Challenge.fromJson(_json({'place': _link})), onTap: () {})));
-    expect(find.textContaining('Pinned place'), findsOneWidget);
+    expect(find.textContaining('Maps link'), findsOneWidget);
     expect(_noUrl, findsNothing);
   });
 
@@ -72,7 +72,8 @@ void main() {
     await _screen(tester, {
       'place': _link, 'location_check': true, 'spots': [_spot(1, _link), _spot(2, _link)],
     }, () async {
-      expect(find.text('Pinned place'), findsOneWidget);
+      expect(find.text('Maps link'), findsOneWidget);
+      expect(find.text('Pin it'), findsOneWidget, reason: 'the owner is asked to pin the link');
       expect(find.text('Your spot'), findsOneWidget);
       expect(find.text('Their spot'), findsOneWidget);
       expect(find.text("I'm at my spot"), findsOneWidget);

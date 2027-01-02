@@ -29,7 +29,8 @@ void main() {
   test('the place label is never a link, and a pin without a name still has one', () {
     expect(placeLabel(_c()), isNull);
     expect(placeLabel(_c(place: 'Cult')), 'Cult');
-    expect(placeLabel(_c(place: 'https://maps.app.goo.gl/abc')), 'Pinned place');
+    expect(placeLabel(_c(place: 'https://maps.app.goo.gl/abc')), 'Maps link', reason: 'an unread link is not a pin');
+    expect(placeLabel(_c(place: 'https://maps.app.goo.gl/abc', lat: 12.9, lng: 77.5)), 'Pinned place');
     expect(placeLabel(_c(lat: 12.9, lng: 77.5)), 'Pinned place');
   });
 

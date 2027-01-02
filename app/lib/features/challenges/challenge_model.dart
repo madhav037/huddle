@@ -76,10 +76,17 @@ bool looksLikeUrl(String? s) => linkIn(s) != null;
 const pinnedPlace = 'Pinned place'; // the server uses the same words when a link has no name
 
 /// The challenge's place as text, never a raw link. Null when it has none.
-String? placeLabel(Challenge c) => c.place == null ? (c.pinned ? pinnedPlace : null) : (looksLikeUrl(c.place) ? pinnedPlace : c.place);
+/// An old link that was never read into a pin is only a link: it says so, and opens when tapped.
+String? placeLabel(Challenge c) =>
+    c.place == null ? (c.pinned ? pinnedPlace : null) : (looksLikeUrl(c.place) ? (c.pinned ? pinnedPlace : mapsLink) : c.place);
+
+const mapsLink = 'Maps link';
+
+/// An owner's challenge whose place is still just a link: check-ins can't be checked against it until it is pinned.
+bool needsPin(Challenge c) => c.isOwner && c.locationCheck && !c.pinned && looksLikeUrl(c.place);
 
 /// [label] inside a sentence: "I'm at the pinned place".
-String placeWords(String? label) => label == null || label == pinnedPlace ? 'the pinned place' : label;
+String placeWords(String? label) => label == mapsLink ? 'your spot' : label == null || label == pinnedPlace ? 'the pinned place' : label;
 
 Uri mapUrlAt(double lat, double lng) => Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': '$lat,$lng'});
 

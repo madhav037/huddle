@@ -203,6 +203,25 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
           style: TextStyle(color: Palette.inkSoft, fontSize: 15),
         ),
         if (place != null) Align(alignment: Alignment.centerLeft, child: PlaceLine(place, placeMapUrl(c))),
+        if (needsPin(c)) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+            decoration: BoxDecoration(color: Palette.paperDeep, borderRadius: BorderRadius.circular(12), border: Border.fromBorderSide(inkSide)),
+            child: Row(children: [
+              Expanded(
+                child: Text("This place is only a link, so everyone checks in at their own spot. Pin it to make everyone check in there.",
+                    style: TextStyle(color: Palette.inkSoft)),
+              ),
+              TextButton(
+                onPressed: () async {
+                  if (await showChallengeEditor(context, c) == true) _reload();
+                },
+                child: const Text('Pin it'),
+              ),
+            ]),
+          ),
+        ],
         if (c.reward != null) ...[
           const SizedBox(height: 12),
           Container(
