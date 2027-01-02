@@ -159,3 +159,50 @@ test('bets: delete', () => crew(['da', 'db'], async ([a, b], pushed) => {
   assert.equal((await a.call('DELETE', `/bets/${live.id}`)).status, 403);
   assert.equal((await api('DELETE', `/bets/${live.id}`, { token: adminToken })).status, 200);
 }));
+
+// ---- challenges with bets on them ----
+
+test('bets: a challenge is locked while a bet runs on it', () => crew(['la', 'lb', 'lc'], async ([a, b, other]) => {
+  const c = await challenge(a, [b, other]);
+  const path = `/challenges/${c.id}`;
+  const bet = await a.ok('POST', '/bets', { title: 'Gym', dare: 'chai', challenge_id: c.id, side_b: [b.id] });
+  const refused = async (method, body, re = /^1 bet is running on this challenge$/) => {
+    const r = await a.call(method, path, body);
+    assert.equal(r.status, 409, `${method} ${JSON.stringify(body)}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.error, re);
+  };
+  await refused('DELETE'); // already while it waits
+  await b.ok('POST', `/bets/${bet.id}/accept`);
+  await refused('DELETE');
+  await refused('PATCH', { start_day: shift(c.start_day, 1) });
+  await refused('PATCH', { end_day: shift(c.end_day, -1) });
+  await refused('PATCH', { member_ids: [other.id] });
+  await a.ok('POST', '/bets', { title: 'Two', dare: 'chai', challenge_id: c.id, side_b: [b.id] });
+  await refused('DELETE', undefined, /^2 bets are running on this challenge$/);
+  // Everything else still works, also when the form sends unchanged dates along.
+  const edited = await a.ok('PATCH', path, { title: 'Gym!', start_day: c.start_day, end_day: c.end_day, member_ids: [b.id] });
+  assert.deepEqual([edited.title, edited.member_ids], ['Gym!', [b.id]], 'someone in no bet can be removed');
+  assert.equal((await a.ok('GET', `/bets/${bet.id}`)).challenge_title, 'Gym!');
+
+  // Once there is a result the challenge can go; the bet keeps its copy of the title.
+  await db.query("UPDATE bets SET status = 'owed', winner = 'a', challenge_title = 'Gym!' WHERE challenge_id = $1", [c.id]);
+  await a.ok('DELETE', path);
+  const kept = await a.ok('GET', `/bets/${bet.id}`);
+  assert.deepEqual([kept.status, kept.challenge_id, kept.challenge_title], ['owed', null, 'Gym!']);
+}));
+
+test('challenges: check-ins freeze after one day to log late', () => crew(['fa'], async ([a]) => {
+  const c = await challenge(a, [], shift(today(), -10), shift(today(), -1));
+  const day = shift(today(), -3);
+  await a.ok('POST', `/challenges/${c.id}/checkins`, { day: shift(today(), -1) });
+  await a.ok('POST', `/challenges/${c.id}/checkins`, { day });
+  await a.ok('DELETE', `/challenges/${c.id}/checkins/${day}`);
+  await a.ok('POST', `/challenges/${c.id}/checkins`, { day });
+  await setEnd(c, shift(today(), -2));
+  for (const [method, path, body] of [['POST', '', { day }], ['DELETE', `/${day}`]]) {
+    const r = await a.call(method, `/challenges/${c.id}/checkins${path}`, body);
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /finished/);
+  }
+  assert.equal((await a.ok('GET', `/challenges/${c.id}`)).checkins.length, 2);
+}));

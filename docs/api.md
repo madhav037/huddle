@@ -206,11 +206,14 @@ touches events or groups. Days are in the calendar timezone (`APP_TZ`).
   Invitees get a push. `end_day` ≥ `start_day`. `reward` is free text ("loser buys dinner").
 `PATCH /challenges/:id` (owner) any of the above → `Challenge`. New `member_ids` are invited; removed ones dropped.
 `DELETE /challenges/:id` (owner) → `{ok:true}`
+  While bets on it are `waiting` or `live`: deleting, changing `start_day`/`end_day`, or removing someone who is in
+  one of them → 409 "1 bet is running on this challenge" / "2 bets are running on this challenge".
 `POST /challenges/:id/accept` (pending invitee) → `Challenge`; pushes the owner.
 `POST /challenges/:id/decline` | `/leave` (not the owner) → `{ok:true}`; leaving also removes my check-ins and photos.
 `GET /challenges/:id` → `Challenge & {checkins: [{user_id, day, minutes|null}], photos: [{id, user_id, url, thumb_url|null, caption|null, created_at}], spots: [{user_id, name, lat, lng, active_from}]}`
 `POST /challenges/:id/checkins` `{day?, minutes?}` (owner/accepted) → `{user_id, day, minutes}`
   `day` defaults to today; not in the future, within start..end. Same day again just updates minutes.
+  Check-ins can be added or removed until the day after `end_day`, then they are final (400).
   With `location_check` on: today only, and `{lat, lng, accuracy, mocked}` is required. Must be within
   100 m (plus `accuracy`, at most 100 m) of my saved spot. The position is compared, never stored.
 `POST /challenges/:id/spot` `{name, lat, lng, accuracy, mocked}` (owner/accepted, `location_check` on) → `{user_id, name, lat, lng, active_from}`
