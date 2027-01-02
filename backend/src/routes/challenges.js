@@ -80,12 +80,15 @@ routes.get('/challenges', async (req, res) => {
   res.json(rows.map(shape));
 });
 
-// My own check-ins in a window, for the calendar.
+// My own check-ins in a window, for the calendar. `unverified`: the challenge uses (or used) the
+// location check, but this day didn't pass it.
 routes.get('/challenges/days', async (req, res) => {
   const from = v.day(req.query.from, 'from');
   const to = v.day(req.query.to, 'to');
   const { rows } = await query(
-    `SELECT k.challenge_id, c.title, c.emoji, k.day
+    `SELECT k.challenge_id, c.title, c.emoji, k.day,
+       NOT k.verified AND (c.location_check OR EXISTS (
+         SELECT 1 FROM challenge_checkins x WHERE x.challenge_id = c.id AND x.verified)) AS unverified
      FROM challenge_checkins k JOIN challenges c ON c.id = k.challenge_id
      WHERE k.user_id = $1 AND k.day BETWEEN $2 AND $3
      ORDER BY k.day, k.challenge_id`,
@@ -186,7 +189,7 @@ routes.get('/challenges/:id', async (req, res) => {
   if (!isIn(c)) return res.json({ ...c, checkins: [], photos: [], spots: [] });
   const [k, p, s] = await Promise.all([
     query(
-      `SELECT user_id, day, minutes FROM challenge_checkins
+      `SELECT user_id, day, minutes, verified FROM challenge_checkins
        WHERE challenge_id = $1 AND user_id IN (SELECT user_id FROM challenge_members WHERE challenge_id = $1 AND status = 'accepted'
          UNION SELECT $2)
        ORDER BY day, user_id`,
@@ -282,10 +285,11 @@ routes.post('/challenges/:id/checkins', async (req, res) => {
     await checkAtSpot(id, req.user.id, today, position(req.body));
   }
   const { rows } = await query(
-    `INSERT INTO challenge_checkins (challenge_id, user_id, day, minutes) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (challenge_id, user_id, day) DO UPDATE SET minutes = coalesce(EXCLUDED.minutes, challenge_checkins.minutes)
-     RETURNING user_id, day, minutes`,
-    [id, req.user.id, day, minutes]
+    `INSERT INTO challenge_checkins (challenge_id, user_id, day, minutes, verified) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (challenge_id, user_id, day) DO UPDATE SET minutes = coalesce(EXCLUDED.minutes, challenge_checkins.minutes),
+       verified = challenge_checkins.verified OR EXCLUDED.verified
+     RETURNING user_id, day, minutes, verified`,
+    [id, req.user.id, day, minutes, c.location_check] // with the check on, getting here means it passed
   );
   res.json(rows[0]);
 });
