@@ -1,3 +1,9 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:huddle/core/models.dart';
 import 'package:huddle/features/bets/bet_model.dart';
 
@@ -28,3 +34,18 @@ Map<String, dynamic> betJson([Map<String, dynamic> over = const {}]) => {
     };
 
 Bet bet([Map<String, dynamic> over = const {}]) => Bet.fromJson(betJson(over));
+
+/// Runs [body] against a fake server; [reply] returns the JSON for a request.
+Future<void> withApi(Object? Function(http.Request) reply, Future<void> Function() body) => http.runWithClient(
+      body,
+      () => MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode(reply(r))), 200)),
+    );
+
+/// A phone-sized screen, settled past the fake server's reply.
+Future<void> pumpPhone(WidgetTester tester, Widget w) async {
+  tester.view.physicalSize = const Size(1080, 2340);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(home: w));
+  await tester.pumpAndSettle();
+}

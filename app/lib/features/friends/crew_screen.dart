@@ -5,6 +5,8 @@ import '../../core/api.dart';
 import '../../core/models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../bets/bet_model.dart';
+import '../bets/bets_screen.dart';
 import '../challenges/challenges_screen.dart';
 import '../notify/notify_screen.dart';
 import '../requests/feature_requests_screen.dart';
@@ -43,9 +45,14 @@ class CrewScreen extends StatefulWidget {
 }
 
 class _CrewScreenState extends State<CrewScreen> {
-  late Future<List<FriendList>> _lists = loadGroups();
+  late Future<List<FriendList>> _lists = _load();
 
-  void _reloadLists() => setState(() => _lists = loadGroups());
+  Future<List<FriendList>> _load() {
+    fetchBets().ignore(); // only for the badge; the Bets screen shows its own errors
+    return loadGroups();
+  }
+
+  void _reloadLists() => setState(() => _lists = _load());
 
   Future<void> _refresh() async {
     _reloadLists();
@@ -99,6 +106,19 @@ class _CrewScreenState extends State<CrewScreen> {
                   subtitle: const Text('Gym streaks and goals with friends'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChallengesScreen())),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.handshake_rounded),
+                  title: Text('Bets', style: HuddleTheme.display(24)),
+                  subtitle: ValueListenableBuilder(
+                    valueListenable: betsNeedingMe,
+                    builder: (_, n, _) => n == 0
+                        ? const Text('The loser does a dare')
+                        : Text('$n waiting on you', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BetsScreen())),
                 ),
                 const SizedBox(height: 12),
                 Text('Everyone', style: HuddleTheme.display(24)),

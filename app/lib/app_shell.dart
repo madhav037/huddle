@@ -3,9 +3,12 @@ import 'package:intl/intl.dart';
 
 import 'core/models.dart';
 import 'core/theme.dart';
+import 'features/bets/bet_model.dart';
+import 'features/bets/new_bet_sheet.dart';
 import 'features/calendar/calendar_screen.dart';
 import 'features/events/event_editor_screen.dart';
 import 'features/events/plans_screen.dart';
+import 'features/friends/common.dart' show toast;
 import 'features/friends/crew_screen.dart';
 import 'features/friends/groups.dart';
 import 'features/media/media_strip.dart';
@@ -89,7 +92,7 @@ class _DockTab extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool active;
-  final bool badge; // Crew shows waiting group invites
+  final bool badge; // Crew shows waiting group invites and bets
   final VoidCallback onTap;
   const _DockTab({required this.icon, required this.label, required this.active, required this.badge, required this.onTap});
 
@@ -97,14 +100,17 @@ class _DockTab extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget glyph = Icon(icon, size: 23, color: active ? Colors.white : Palette.paper);
     if (badge) {
-      glyph = ValueListenableBuilder<int>(
-        valueListenable: pendingInvites,
-        builder: (_, n, child) => Badge(
-          backgroundColor: Palette.tomato,
-          isLabelVisible: n > 0 && !active,
-          label: Text('$n'),
-          child: child,
-        ),
+      glyph = ListenableBuilder(
+        listenable: Listenable.merge([pendingInvites, betsNeedingMe]),
+        builder: (_, child) {
+          final n = pendingInvites.value + betsNeedingMe.value;
+          return Badge(
+            backgroundColor: Palette.tomato,
+            isLabelVisible: n > 0 && !active,
+            label: Text('$n'),
+            child: child,
+          );
+        },
         child: glyph,
       );
     }
@@ -171,7 +177,7 @@ class AddButton extends StatelessWidget {
   }
 }
 
-/// "Add to Fri 25": Event / Plan / Trip / Photos for the calendar's selected day.
+/// "Add to Fri 25": Event / Plan / Trip / Photos for the calendar's selected day, or a Bet.
 Future<void> showAddSheet(BuildContext context) {
   final day = calendarSelectedDay.value;
   void go(Widget screen) {
@@ -179,8 +185,16 @@ Future<void> showAddSheet(BuildContext context) {
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
   }
 
+  Future<void> newBet() async {
+    Navigator.pop(context);
+    final b = await showNewBetSheet(context);
+    if (b != null && context.mounted) toast(context, "Bet sent. It starts once everyone accepts.");
+  }
+
   return showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true, // five tiles don't fit the default half-height on small phones
+    useSafeArea: true,
     backgroundColor: Palette.paper,
     showDragHandle: true,
     shape: RoundedRectangleBorder(
@@ -188,7 +202,7 @@ Future<void> showAddSheet(BuildContext context) {
       side: BorderSide(color: Palette.ink, width: 1.5),
     ),
     builder: (context) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Add to ${DateFormat('EEE d MMM').format(day)}', style: HuddleTheme.display(24)),
@@ -210,6 +224,12 @@ Future<void> showAddSheet(BuildContext context) {
               _AddTile(Icons.photo_camera_rounded, 'Photos', 'Add to this day', const Color(0xFFF2A541), Palette.ink,
                   () => go(DayPhotosScreen(day: day))),
             ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 104,
+            width: double.infinity,
+            child: _AddTile(Icons.handshake_rounded, 'Bet', 'Loser does a dare', const Color(0xFF1F6B47), Colors.white, newBet),
           ),
         ]),
       ),
