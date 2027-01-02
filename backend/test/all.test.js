@@ -14,5 +14,6 @@ import './challenges.test.js';
 import './review-fixes.test.js';
 import './challenge-location.test.js';
 import './bets.test.js';
+import './places.test.js';
 
 after(teardown);

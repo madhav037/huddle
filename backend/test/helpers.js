@@ -27,6 +27,8 @@ delete process.env.FIREBASE_SERVICE_ACCOUNT;
 const { app } = await import('../src/app.js');
 export const db = await import('../src/db.js');
 export const { push } = await import('../src/push.js');
+export const { places } = await import('../src/places.js');
+places.fetch = async (url) => { throw new Error(`test reached the network: ${url}`); };
 const { bootstrapAdmin } = await import('../src/users.js');
 await db.migrate();
 await db.migrate(); // second run must be a no-op

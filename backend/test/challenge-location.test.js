@@ -46,7 +46,7 @@ test('location-checked challenge: check in only at your own spot, only today', a
     await fails(go(ana, 'spot', { name: 'Cult', ...GYM, lat: 91 }), /lat/);
     const spot = (await go(ana, 'spot', { name: 'Cult', ...GYM })).body;
     assert.deepEqual(spot, { user_id: ana.id, name: 'Cult', lat: GYM.lat, lng: GYM.lng, active_from: t });
-    assert.deepEqual(await pushed(), [], 'the first spot is silent');
+    assert.deepEqual(await pushed(), [[[`ltok-${owner.id}`], 'lana saved their spot: Cult']], 'a spot at home gets noticed');
 
     await fails(go(ana, 'checkins', north(5000)), /5\.0 km from Cult/);
     await fails(go(ana, 'checkins', north(130)), /130 m from Cult/);
