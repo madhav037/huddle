@@ -9,16 +9,18 @@ import '../../core/theme.dart';
 import '../friends/common.dart';
 
 /// Opens the full-screen viewer. Resolves to true if anything was deleted.
-Future<bool> openMediaViewer(BuildContext context, List<Media> items, int index) async =>
+/// [canDelete] is for items from /media only: Delete uses their id there.
+Future<bool> openMediaViewer(BuildContext context, List<Media> items, int index, {bool canDelete = true}) async =>
     await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => MediaViewer(items: items, initial: index), fullscreenDialog: true),
+      MaterialPageRoute(builder: (_) => MediaViewer(items: items, initial: index, canDelete: canDelete), fullscreenDialog: true),
     ) ??
     false;
 
 class MediaViewer extends StatefulWidget {
   final List<Media> items;
   final int initial;
-  const MediaViewer({super.key, required this.items, this.initial = 0});
+  final bool canDelete;
+  const MediaViewer({super.key, required this.items, this.initial = 0, this.canDelete = true});
   @override
   State<MediaViewer> createState() => _MediaViewerState();
 }
@@ -66,7 +68,7 @@ class _MediaViewerState extends State<MediaViewer> {
   @override
   Widget build(BuildContext context) {
     final m = _items[_index];
-    final mine = m.userId == Session.instance.user?.id;
+    final mine = widget.canDelete && m.userId == Session.instance.user?.id;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {

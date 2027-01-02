@@ -6,6 +6,7 @@ import '../events/ui.dart' show PickChip;
 import '../friends/common.dart';
 import '../friends/groups.dart' show AvatarRow, SecretTag;
 import 'bet_model.dart';
+import 'bet_screen.dart';
 import 'new_bet_sheet.dart';
 
 const _groups = [
@@ -24,9 +25,12 @@ class _BetsScreenState extends State<BetsScreen> {
   late Future<List<Bet>> _future = fetchBets();
   int _group = 0;
 
-  void _reload() => setState(() {
-        _future = fetchBets();
-      });
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _future = fetchBets();
+    });
+  }
 
   Future<void> _new() async {
     if (await showNewBetSheet(context) == null || !mounted) return;
@@ -75,7 +79,7 @@ class _BetsScreenState extends State<BetsScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
                   children: [
                     if (bets.isEmpty) EmptyNote(emptyTitle, emptyBody),
-                    for (final b in bets) BetCard(b),
+                    for (final b in bets) BetCard(b, onClosed: _reload),
                   ],
                 ),
               );
@@ -90,7 +94,8 @@ class _BetsScreenState extends State<BetsScreen> {
 /// A bet as a match-up: the two sides face each other above a strip with the dare and where it stands.
 class BetCard extends StatelessWidget {
   final Bet bet;
-  const BetCard(this.bet, {super.key});
+  final VoidCallback? onClosed; // back from the bet: it may have changed
+  const BetCard(this.bet, {super.key, this.onClosed});
 
   @override
   Widget build(BuildContext context) {
@@ -103,53 +108,59 @@ class BetCard extends StatelessWidget {
         color: Palette.paperDeep,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: inkSide),
         clipBehavior: Clip.antiAlias,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(bet.emoji ?? '🤝', style: const TextStyle(fontSize: 22)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(bet.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: HuddleTheme.display(20)),
-                ),
-                if (bet.secret) const Padding(padding: EdgeInsets.only(left: 8), child: SecretTag()),
-                if (mine)
-                  Semantics(
-                    label: 'Needs you',
-                    child: Container(
-                      width: 12,
-                      height: 12,
-                      margin: const EdgeInsets.only(left: 8, top: 4),
-                      decoration: const BoxDecoration(color: Palette.tomato, shape: BoxShape.circle),
-                    ),
+        child: InkWell(
+          onTap: () async {
+            await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BetScreen(bet.id)));
+            onClosed?.call();
+          },
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(bet.emoji ?? '🤝', style: const TextStyle(fontSize: 22)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(bet.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: HuddleTheme.display(20)),
                   ),
+                  if (bet.secret) const Padding(padding: EdgeInsets.only(left: 8), child: SecretTag()),
+                  if (mine)
+                    Semantics(
+                      label: 'Needs you',
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        margin: const EdgeInsets.only(left: 8, top: 4),
+                        decoration: const BoxDecoration(color: Palette.tomato, shape: BoxShape.circle),
+                      ),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: _Side(bet, 'a')),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text('vs', style: HuddleTheme.display(18, color: Palette.inkSoft)),
+                  ),
+                  Expanded(child: _Side(bet, 'b')),
+                ]),
               ]),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: _Side(bet, 'a')),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Text('vs', style: HuddleTheme.display(18, color: Palette.inkSoft)),
-                ),
-                Expanded(child: _Side(bet, 'b')),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: BoxDecoration(color: Palette.paper, border: Border(top: inkSide)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                // While it is owed the status line already names the dare.
+                if (!line.contains(bet.dare))
+                  Text('Dare: ${bet.dare}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.inkSoft)),
+                Text(line,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700, color: Palette.ink)),
               ]),
-            ]),
-          ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-            decoration: BoxDecoration(color: Palette.paper, border: Border(top: inkSide)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              // While it is owed the status line already names the dare.
-              if (!line.contains(bet.dare))
-                Text('Dare: ${bet.dare}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.inkSoft)),
-              Text(line,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontWeight: FontWeight.w700, color: Palette.ink)),
-            ]),
-          ),
-        ]),
+            ),
+          ]),
+        ),
       ),
     );
   }

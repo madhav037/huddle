@@ -273,7 +273,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
               if (snap.connectionState != ConnectionState.done) return const SizedBox(height: 24);
               if (snap.hasError) return Text("Bets didn't load. Pull down to try again.", style: TextStyle(color: Palette.inkSoft));
               if (snap.data!.isEmpty) return Text('No bets on this one yet.', style: TextStyle(color: Palette.inkSoft));
-              return Column(children: [for (final b in snap.data!) BetCard(b)]);
+              return Column(children: [for (final b in snap.data!) BetCard(b, onClosed: () { if (mounted) _reload(); })]);
             },
           ),
           const SizedBox(height: 24),

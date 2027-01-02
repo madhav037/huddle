@@ -63,9 +63,9 @@ void main() {
 
   testWidgets('a card that needs me has a dot, others do not', (tester) async {
     await pumpPhone(tester, Scaffold(body: BetCard(bet({'status': 'deciding'}))));
-    expect(find.bySemanticsLabel('Needs you'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Needs you')), findsOneWidget);
     await pumpPhone(tester, Scaffold(body: BetCard(bet())));
-    expect(find.bySemanticsLabel('Needs you'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('Needs you')), findsNothing);
     expect(find.text('Madhav'), findsOneWidget);
     expect(find.text('Hemang'), findsOneWidget);
     expect(find.text('Dare: 50 push-ups'), findsOneWidget);

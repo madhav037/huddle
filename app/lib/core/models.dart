@@ -1,6 +1,8 @@
 // Mirrors docs/api.md. Keep field names in sync with the contract.
 import 'package:flutter/material.dart';
 
+import '../features/bets/bet_model.dart';
+
 DateTime _dt(dynamic v) => DateTime.parse(v as String).toLocal();
 DateTime? _dtOrNull(dynamic v) => v == null ? null : _dt(v);
 String _iso(DateTime d) => d.toUtc().toIso8601String();
@@ -345,7 +347,8 @@ class Memory {
   final String day;
   final List<EventView> events;
   final List<Media> media;
-  const Memory({required this.day, required this.events, required this.media});
+  final List<Bet> bets; // finished that day
+  const Memory({required this.day, required this.events, required this.media, this.bets = const []});
   factory Memory.fromJson(Map<String, dynamic> j) => Memory(
         day: j['day'] as String,
         events: (j['events'] as List? ?? [])
@@ -354,5 +357,6 @@ class Memory {
         media: (j['media'] as List? ?? [])
             .map((m) => Media.fromJson(m as Map<String, dynamic>))
             .toList(),
+        bets: (j['bets'] as List? ?? []).map((b) => Bet.fromJson(b as Map<String, dynamic>)).toList(),
       );
 }

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../core/api.dart';
 import '../../core/models.dart';
@@ -10,6 +9,7 @@ import '../../core/theme.dart';
 import '../friends/common.dart';
 import 'media_thumb.dart';
 import 'media_viewer.dart';
+import 'pick_media.dart';
 import 'upload.dart';
 
 const _tile = 96.0;
@@ -38,7 +38,6 @@ class _MediaStripState extends State<MediaStrip> {
   List<Media>? _items;
   Object? _error;
   final _pending = <_Pending>[];
-  final _picker = ImagePicker();
   String? _eventDay;
 
   @override
@@ -85,97 +84,18 @@ class _MediaStripState extends State<MediaStrip> {
   }
 
   Future<void> _add() async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final (key, icon, label) in [
-            ('photos', Icons.photo_library_outlined, 'Choose photos'),
-            ('camera', Icons.photo_camera_outlined, 'Take a photo'),
-            ('record', Icons.videocam_outlined, 'Record a video (up to 60 s)'),
-            ('video', Icons.video_library_outlined, 'Choose a video'),
-          ])
-            ListTile(
-              minTileHeight: 56,
-              leading: Icon(icon, color: Palette.ink),
-              title: Text(label, style: const TextStyle(fontSize: 16)),
-              onTap: () => Navigator.pop(c, key),
-            ),
-          const SizedBox(height: 8),
-        ]),
-      ),
-    );
-    if (choice == null) return;
-    final List<XFile> files;
-    final String kind;
-    try {
-      switch (choice) {
-        case 'photos':
-          files = await _picker.pickMultiImage(maxWidth: 2048, imageQuality: 85);
-          kind = 'photo';
-        case 'camera':
-          final f = await _picker.pickImage(source: ImageSource.camera, maxWidth: 2048, imageQuality: 85);
-          files = [?f];
-          kind = 'photo';
-        default:
-          final f = await _picker.pickVideo(
-            source: choice == 'record' ? ImageSource.camera : ImageSource.gallery,
-            maxDuration: const Duration(seconds: maxVideoSeconds),
-          );
-          files = [?f];
-          kind = 'video';
-      }
-    } catch (e) {
-      if (mounted) toast(context, "Couldn't open that. Check the app's camera and photo permissions.");
-      return;
-    }
-    if (files.isEmpty || !mounted) return;
-    if (kind == 'video' && !await _shortEnough(files.first)) {
-      if (mounted) toast(context, 'Videos can be up to $maxVideoSeconds seconds. Trim it and try again.');
-      return;
-    }
-    if (!mounted) return;
-    final caption = await _askCaption(files.length);
+    final picked = await pickMedia(context);
+    if (picked == null || !mounted) return;
+    final (:files, :kind) = picked;
+    final n = files.length;
+    final caption = await askText(context,
+        title: n == 1 ? 'Add it to the day' : 'Add $n to the day', hint: 'Caption (optional)', yes: 'Upload');
     if (caption == null) return;
     final jobs = [for (final f in files) _Pending(f, kind, caption)];
     setState(() => _pending.addAll(jobs));
     for (final j in jobs) {
       await _upload(j);
     }
-  }
-
-  /// The gallery picker ignores maxDuration, so check the file itself.
-  Future<bool> _shortEnough(XFile f) async {
-    final c = VideoPlayerController.file(File(f.path));
-    try {
-      await c.initialize();
-      return c.value.duration.inMilliseconds <= (maxVideoSeconds + 1) * 1000;
-    } catch (_) {
-      return true; // can't read it here; let the upload decide
-    } finally {
-      await c.dispose();
-    }
-  }
-
-  /// Null when cancelled; '' when skipped.
-  Future<String?> _askCaption(int count) {
-    final ctrl = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(count == 1 ? 'Add it to the day' : 'Add $count to the day'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 200,
-          decoration: const InputDecoration(hintText: 'Caption (optional)'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: const Text('Upload')),
-        ],
-      ),
-    ).whenComplete(() => WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose()));
   }
 
   Future<void> _upload(_Pending j) async {

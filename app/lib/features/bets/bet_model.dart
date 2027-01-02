@@ -47,6 +47,7 @@ class Bet {
   final String title, dare;
   final String? challengeTitle, emoji;
   final DateTime? deadline, judgeSince, decidedAt, doneAt;
+  final DateTime createdAt;
   final String decider; // auto | agree | judge
   final bool secret;
   final String status; // waiting | live | deciding | disputed | owed | even | done | off
@@ -68,6 +69,7 @@ class Bet {
     this.judgeSince,
     this.decidedAt,
     this.doneAt,
+    required this.createdAt,
     required this.decider,
     this.secret = false,
     required this.status,
@@ -99,6 +101,7 @@ class Bet {
       judgeSince: _time(j['judge_since']),
       decidedAt: _time(j['decided_at']),
       doneAt: _time(j['done_at']),
+      createdAt: _time(j['created_at'])!,
       decider: j['decider'] as String,
       secret: j['secret'] as bool? ?? false,
       status: j['status'] as String,
