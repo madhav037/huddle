@@ -297,9 +297,11 @@ routes.post('/challenges/:id/spot', async (req, res) => {
 });
 
 // One day after the end to log late, then check-ins are final: bets are settled on them.
+export function isFrozen(c, today) {
+  return today > new Date(Date.parse(`${c.end_day}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+}
 function notFrozen(c, today) {
-  const lastChance = new Date(Date.parse(`${c.end_day}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
-  if (today > lastChance) fail(400, 'this challenge is finished: its check-ins are final');
+  if (isFrozen(c, today)) fail(400, 'this challenge is finished: its check-ins are final');
 }
 
 // Check in for a day (default today in the group's timezone). Repeating a day just updates minutes.

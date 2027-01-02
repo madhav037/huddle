@@ -3,6 +3,7 @@
 import { Router } from 'express';
 import { pool, tx } from '../db.js';
 import { notify } from '../push.js';
+import { isFrozen } from './challenges.js';
 import { appTz, dayIn } from './media.js';
 import * as v from '../validate.js';
 import { fail, has } from '../validate.js';
@@ -30,7 +31,7 @@ const average = (role) => `(SELECT count(k.day)::float8 / nullif(count(DISTINCT 
 
 const SQL = `SELECT b.id, b.creator_id, b.challenge_id,
     CASE WHEN b.status IN ('waiting', 'live') THEN coalesce(c.title, b.challenge_title) ELSE b.challenge_title END AS challenge_title,
-    b.title, b.emoji, b.dare, b.deadline, b.decider, (${people("p.role = 'judge'")} ->> 0)::int AS judge_id, b.secret, b.status,
+    b.title, b.emoji, b.dare, b.deadline, b.decider, (${people(`p.role = 'judge' AND (b.status <> 'disputed' OR ${ACTIVE})`)} ->> 0)::int AS judge_id, b.secret, b.status,
     ${people("p.role = 'a'")} AS side_a, ${people("p.role = 'b'")} AS side_b,
     ${people(`p.status = 'pending' AND ${ACTIVE}`)} AS pending_ids,
     json_build_object('a', ${answer('a')}, 'b', ${answer('b')}) AS answers,
@@ -102,15 +103,73 @@ async function callOff(db, b, crew) {
   return [[idsOf(crew), `The bet '${b.title}' is off`]];
 }
 
+async function decide(db, b, crew, winner, now) {
+  // From here on the bet keeps its own copy of the scores and the challenge's title.
+  await db.query(
+    `UPDATE bets SET status = $2, winner = $3, score_a = $4, score_b = $5, challenge_title = $6, decided_at = $7 WHERE id = $1`,
+    [b.id, winner === 'even' ? 'even' : 'owed', winner, b.score_a, b.score_b, b.challenge_title, now]
+  );
+  if (winner === 'even') return [[idsOf(crew), `Even: nobody owes a dare for '${b.title}'`]];
+  const on = (role) => crew.filter((p) => p.role === role && p.active);
+  const losers = on(winner === 'a' ? 'b' : 'a');
+  const names = losers.map((p) => p.display_name).join(' & ');
+  return [
+    [idsOf(on(winner)), `You won! ${names} ${losers.length === 1 ? 'owes' : 'owe'} you: ${b.dare}`],
+    [idsOf(losers), `You lost. Dare: ${b.dare} — post your proof`],
+  ];
+}
+
+const OPEN = ['waiting', 'live', 'deciding', 'disputed', 'owed'];
+
 /** Moves a bet on to its next status if it is time. Returns the pushes to send. */
-async function advance(db, id) {
-  const b = (await db.query('SELECT * FROM bets WHERE id = $1 FOR UPDATE', [id])).rows[0];
+async function advance(db, id, now) {
+  // Read only after the lock is ours, so nothing below is stale.
+  await db.query('SELECT 1 FROM bets WHERE id = $1 FOR UPDATE', [id]);
+  const b = (await db.query(`${SQL} WHERE b.id = $1`, [id])).rows[0];
+  if (!b || !OPEN.includes(b.status)) return [];
   const crew = await crewOf(db, id);
-  if (b.status === 'waiting' && !crew.some((p) => p.status === 'pending')) {
-    await db.query("UPDATE bets SET status = 'live' WHERE id = $1", [id]);
-    return [[idsOf(crew), `Bet on! ${b.title}`]];
+  if (!['a', 'b'].every((role) => crew.some((p) => p.role === role && p.active))) return callOff(db, b, crew);
+
+  if (b.status === 'waiting' || b.status === 'live') {
+    const today = dayIn(appTz(), now);
+    const c = (await db.query('SELECT end_day FROM challenges WHERE id = $1', [b.challenge_id])).rows[0];
+    if (b.decider === 'auto' && !c) return callOff(db, b, crew);
+    const over = c ? today > c.end_day : b.deadline <= now;
+    if (b.status === 'waiting') {
+      if (over) return callOff(db, b, crew);
+      if (b.pending_ids.length) return [];
+      // Someone deactivated before answering never agreed, so they are not in it.
+      await db.query("DELETE FROM bet_people WHERE bet_id = $1 AND status = 'pending'", [id]);
+      await db.query("UPDATE bets SET status = 'live' WHERE id = $1", [id]);
+      return [[idsOf(crew), `Bet on! ${b.title}`]];
+    }
+    if (c) {
+      if (!isFrozen(c, today)) return [];
+      return decide(db, b, crew, b.score_a === b.score_b ? 'even' : b.score_a > b.score_b ? 'a' : 'b', now);
+    }
+    if (!over) return [];
+    await db.query("UPDATE bets SET status = 'deciding' WHERE id = $1", [id]);
+    const asked = crew.filter((p) => (p.role === 'judge') === (b.decider === 'judge'));
+    return [[idsOf(asked), `Time's up: who won '${b.title}'?`]];
+  }
+
+  if (b.status === 'deciding' || b.status === 'disputed') {
+    if (b.judge_answer) return decide(db, b, crew, b.judge_answer, now);
+    const { a: sayA, b: sayB } = b.answers;
+    if (b.decider !== 'agree' || !sayA || !sayB) return [];
+    if (sayA === sayB) return decide(db, b, crew, sayA, now);
+    if (b.status === 'disputed') return [];
+    await db.query("UPDATE bets SET status = 'disputed' WHERE id = $1", [id]);
+    return [[idsOf(crew), `You don't agree on '${b.title}'. Ask a judge?`]];
   }
   return [];
+}
+
+/** Scheduler step: moves every open bet on whose time has come. */
+export async function settleBets(now = new Date()) {
+  // shortcut: one small transaction per open bet per pass; pick out only the due ones if there are ever hundreds.
+  const { rows } = await pool.query('SELECT id FROM bets WHERE status = ANY($1) ORDER BY id', [OPEN]);
+  for (const { id } of rows) send(id, await tx((db) => advance(db, id, now)));
 }
 
 /** Runs fn(db, bet, me) for someone who is in the bet, with the bet locked, then moves the bet on. */
@@ -121,8 +180,9 @@ async function act(req, fn) {
     // Read after the lock, so a role that just changed is seen.
     const me = b && (await crewOf(db, id)).find((p) => p.user_id === req.user.id);
     if (!me) fail(404, 'not found');
-    const own = (await fn(db, b, me)) ?? [];
-    return [...own, ...(await advance(db, id))];
+    const now = new Date();
+    const own = (await fn(db, b, me, now)) ?? [];
+    return [...own, ...(await advance(db, id, now))];
   });
   send(id, pushes);
   return id;
@@ -200,11 +260,55 @@ routes.post('/bets/:id/accept', async (req, res) => {
 
 routes.post('/bets/:id/decline', async (req, res) => {
   await act(req, async (db, b, me) => {
+    // A judge asked in a dispute never agreed to it, so they can still say no.
+    if (b.status === 'disputed' && me.role === 'judge') {
+      await db.query('DELETE FROM bet_people WHERE bet_id = $1 AND user_id = $2', [b.id, me.user_id]);
+      await db.query('UPDATE bets SET judge_since = NULL WHERE id = $1', [b.id]);
+      return [[idsOf(await crewOf(db, b.id)), `${me.display_name} can't judge '${b.title}'. Ask someone else?`]];
+    }
     if (b.status !== 'waiting') fail(409, 'this bet has already started');
     if (me.user_id === b.creator_id) fail(409, 'this is your bet: cancel it instead');
     return callOff(db, b, await crewOf(db, b.id));
   });
   res.json({ ok: true });
+});
+
+routes.post('/bets/:id/answer', async (req, res) => {
+  const winner = v.oneOf(req.body.winner, 'winner', ['a', 'b', 'even']);
+  const id = await act(req, async (db, b, me) => {
+    if (me.role !== 'judge' && b.decider !== 'agree') fail(403, b.decider === 'judge' ? 'only the judge decides this bet' : 'the check-ins decide this bet');
+    if (!['deciding', 'disputed'].includes(b.status)) fail(409, 'this bet is not asking who won');
+    // clock_timestamp: written under the lock, so the latest answer really is the last one in.
+    await db.query('UPDATE bet_people SET answer = $3, answered_at = clock_timestamp() WHERE bet_id = $1 AND user_id = $2', [
+      b.id, me.user_id, winner,
+    ]);
+  });
+  res.json(await loadBet(pool, req.user.id, id));
+});
+
+const PATIENCE_MS = 3 * 864e5;
+
+// Ask a (new) judge: when the sides disagree, or when whoever was asked stays silent for 3 days.
+routes.post('/bets/:id/judge', async (req, res) => {
+  const judgeId = v.int(req.body.user_id, 'user_id', { min: 1 });
+  const id = await act(req, async (db, b, me, now) => {
+    if (!['deciding', 'disputed'].includes(b.status)) fail(409, 'this bet does not need a judge now');
+    const crew = await crewOf(db, b.id);
+    const judge = crew.find((p) => p.role === 'judge' && p.active);
+    // A judge named before the deadline is only asked at the deadline.
+    const askedAt = Math.max(b.deadline, b.judge_since ?? 0);
+    if (!(b.status === 'disputed' && !judge) && now - askedAt < PATIENCE_MS) {
+      fail(409, 'give them 3 days to answer first');
+    }
+    if (crew.some((p) => p.role !== 'judge' && p.user_id === judgeId)) fail(400, 'the judge cannot be on a side');
+    const known = await db.query('SELECT 1 FROM users WHERE id = $1 AND active', [judgeId]);
+    if (!known.rows[0]) fail(400, 'unknown user');
+    await db.query("DELETE FROM bet_people WHERE bet_id = $1 AND role = 'judge'", [b.id]);
+    await db.query("INSERT INTO bet_people (bet_id, user_id, role, status) VALUES ($1, $2, 'judge', 'accepted')", [b.id, judgeId]);
+    await db.query("UPDATE bets SET status = 'disputed', judge_since = $2 WHERE id = $1", [b.id, now]);
+    return [[[judgeId], `${me.display_name} asks you to judge: who won '${b.title}'?`]];
+  });
+  res.json(await loadBet(pool, req.user.id, id));
 });
 
 // The creator can cancel while it waits; the admin can remove any bet they can see.

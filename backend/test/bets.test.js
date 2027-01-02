@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, makeUser, adminToken, db, push } from './helpers.js';
+const { settleBets } = await import('../src/routes/bets.js');
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const shift = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -205,4 +206,198 @@ test('challenges: check-ins freeze after one day to log late', () => crew(['fa']
     assert.match(r.body.error, /finished/);
   }
   assert.equal((await a.ok('GET', `/challenges/${c.id}`)).checkins.length, 2);
+}));
+
+// ---- getting the result ----
+
+const expire = (bet, daysAgo = 0.01) => db.query('UPDATE bets SET deadline = $2 WHERE id = $1', [bet.id, inDays(-daysAgo)]);
+const checkins = (c, u, n) => db.query(
+  'INSERT INTO challenge_checkins (challenge_id, user_id, day) SELECT $1, $2, $3::date + g FROM generate_series(0, $4 - 1) g',
+  [c.id, u.id, shift(today(), -10), n]
+);
+const deactivate = (u) => api('PATCH', `/admin/users/${u.id}`, { token: adminToken, body: { active: false } });
+
+test('bets: a challenge bet settles from check-ins, averaged per person', () => crew(['ra', 'rb', 'rc', 'rd'], async ([a, b, mate, gone], pushed) => {
+  const c = await challenge(a, [b, mate, gone]);
+  const place = async (sideB) => {
+    const bet = await a.ok('POST', '/bets', { title: 'Gym', dare: '50 push-ups', challenge_id: c.id, side_b: idsOf(...sideB) });
+    for (const u of sideB) await u.ok('POST', `/bets/${bet.id}/accept`);
+    return bet;
+  };
+  const won = await place([b, mate]);
+  const even = await place([b, gone]); // evened out further down
+  await checkins(c, a, 4);
+  await checkins(c, b, 5);
+  await checkins(c, mate, 1);
+  await checkins(c, gone, 3);
+  await setEnd(c, shift(today(), -1));
+  await pushed();
+  await settleBets();
+  assert.equal((await a.ok('GET', `/bets/${won.id}`)).status, 'live', 'yesterday can still be logged late');
+  assert.deepEqual(await pushed(), []);
+
+  await setEnd(c, shift(today(), -2));
+  await db.query('UPDATE bets SET status = $2 WHERE id = $1', [even.id, 'off']); // settled further down
+  await settleBets();
+  const r = await a.ok('GET', `/bets/${won.id}`);
+  assert.deepEqual([r.status, r.winner, r.score_a, r.score_b], ['owed', 'a', 4, 3]);
+  assert.ok(r.decided_at);
+  const p = await pushed();
+  assert.deepEqual(got(p, /^You won! rb & rc owe you: 50 push-ups$/), [a.id]);
+  assert.deepEqual(got(p, /^You lost\. Dare: 50 push-ups/), idsOf(b, mate));
+  await settleBets();
+  assert.deepEqual(await pushed(), [], 'only once');
+
+  // Leaving the challenge loses your check-ins: you count as 0.
+  await gone.ok('POST', `/challenges/${c.id}/leave`);
+  await db.query("DELETE FROM challenge_checkins WHERE challenge_id = $1 AND user_id = $2 AND day > $3", [c.id, a.id, shift(today(), -9)]);
+  await db.query("DELETE FROM challenge_checkins WHERE challenge_id = $1 AND user_id = $2 AND day > $3", [c.id, b.id, shift(today(), -7)]);
+  await db.query('UPDATE bets SET status = $2 WHERE id = $1', [even.id, 'live']);
+  await settleBets();
+  const e = await a.ok('GET', `/bets/${even.id}`);
+  assert.deepEqual([e.status, e.winner, e.score_a, e.score_b], ['even', 'even', 2, 2]);
+  assert.deepEqual(got(await pushed(), /nobody owes/), idsOf(a, b, gone));
+  // The result stands on its own copy from here on.
+  await a.ok('DELETE', `/challenges/${c.id}`);
+  const kept = await a.ok('GET', `/bets/${won.id}`);
+  assert.deepEqual([kept.status, kept.challenge_title, kept.score_a], ['owed', 'Gym', 4]);
+}));
+
+test('bets: waiting ones run out, and a bet whose challenge is gone is off', () => crew(['wa', 'wb'], async ([a, b], pushed) => {
+  const make = (extra) => a.ok('POST', '/bets', { ...FREE, deadline: inDays(1), side_b: [b.id], ...extra });
+  const status = async (x) => (await a.ok('GET', `/bets/${x.id}`)).status;
+  const free = await make();
+  const late = await make();
+  const c = await challenge(a, [b]);
+  const onChallenge = await make({ challenge_id: c.id });
+  const orphan = await make({ challenge_id: c.id });
+  await b.ok('POST', `/bets/${orphan.id}/accept`);
+  await expire(late);
+  await pushed();
+  assert.equal((await b.ok('POST', `/bets/${late.id}/accept`)).status, 'off', 'too late to accept');
+  assert.deepEqual(got(await pushed(), /is off/), idsOf(a, b));
+  await expire(free);
+  await setEnd(c, shift(today(), -1));
+  await settleBets();
+  assert.deepEqual([await status(free), await status(onChallenge), await status(orphan)], ['off', 'off', 'live']);
+  await pushed();
+  await db.query('DELETE FROM challenges WHERE id = $1', [c.id]);
+  await settleBets();
+  assert.equal(await status(orphan), 'off');
+  assert.deepEqual(got(await pushed(), /is off/), idsOf(a, b));
+}));
+
+test('bets: both sides agree, or ask a judge', () => crew(['ga', 'gb', 'gm', 'gj', 'gx'], async ([a, b, mate, judge, stranger], pushed) => {
+  const asked = async (extra) => {
+    const bet = await liveBet(a, [b], { side_a: [mate.id], ...extra }, [mate]);
+    assert.equal((await a.call('POST', `/bets/${bet.id}/answer`, { winner: 'a' })).status, 409, 'not before the deadline');
+    await expire(bet);
+    await pushed();
+    await settleBets();
+    assert.deepEqual(got(await pushed(), /who won 'India wins Sunday'/), idsOf(a, b, mate));
+    return bet;
+  };
+  const say = (u, bet, winner) => u.ok('POST', `/bets/${bet.id}/answer`, { winner });
+
+  const agreed = await asked();
+  assert.equal((await a.call('POST', `/bets/${agreed.id}/answer`, { winner: 'me' })).status, 400);
+  await say(a, agreed, 'b');
+  const half = await say(mate, agreed, 'a');
+  assert.deepEqual([half.status, half.answers], ['deciding', { a: 'a', b: null }], "a side's latest answer counts");
+  const done = await say(b, agreed, 'a');
+  assert.deepEqual([done.status, done.winner, done.score_a], ['owed', 'a', null]);
+  assert.deepEqual(got(await pushed(), /^You won! gb owes you/), idsOf(a, mate));
+
+  const bet = await asked({ secret: true });
+  await say(a, bet, 'a');
+  assert.equal((await say(b, bet, 'b')).status, 'disputed');
+  assert.deepEqual(got(await pushed(), /don't agree/), idsOf(a, b, mate));
+  const pick = (u, id) => u.call('POST', `/bets/${bet.id}/judge`, { user_id: id });
+  assert.equal((await pick(stranger, judge.id)).status, 404);
+  assert.equal((await pick(b, mate.id)).status, 400, 'not someone on a side');
+  assert.equal((await pick(b, 999999)).status, 400);
+  const picked = (await pick(b, judge.id)).body;
+  assert.deepEqual([picked.status, picked.judge_id, picked.pending_ids], ['disputed', judge.id, []]);
+  assert.deepEqual(got(await pushed(), /who won/), [judge.id]);
+  assert.equal((await pick(a, stranger.id)).status, 409, 'give them time');
+  // They can say no; then someone picks another, and the first no longer sees it.
+  assert.deepEqual(await judge.ok('POST', `/bets/${bet.id}/decline`), { ok: true });
+  assert.equal((await judge.call('GET', `/bets/${bet.id}`)).status, 404);
+  const open = await a.ok('GET', `/bets/${bet.id}`);
+  assert.deepEqual([open.status, open.judge_id, open.judge_since], ['disputed', null, null]);
+  assert.equal((await pick(a, judge.id)).status, 200);
+  // A silent one can be replaced after 3 days.
+  await db.query('UPDATE bets SET judge_since = $2, deadline = $2 WHERE id = $1', [bet.id, inDays(-3.01)]);
+  assert.equal((await pick(a, stranger.id)).body.judge_id, stranger.id);
+  assert.equal((await judge.call('POST', `/bets/${bet.id}/answer`, { winner: 'a' })).status, 404);
+  assert.deepEqual([(await say(stranger, bet, 'b')).winner, (await a.ok('GET', `/bets/${bet.id}`)).status], ['b', 'owed']);
+}));
+
+test('bets: a judge bet is the judge\'s call; a silent side or judge can be passed over after 3 days', () => crew(['ja', 'jb', 'jj', 'jk'], async ([a, b, judge, second], pushed) => {
+  const bet = await liveBet(a, [b], { decider: 'judge', judge_id: judge.id }, [judge]);
+  await db.query('UPDATE bets SET judge_since = $2 WHERE id = $1', [bet.id, inDays(-30)]);
+  await expire(bet);
+  await pushed();
+  await settleBets();
+  assert.deepEqual(got(await pushed(), /who won/), [judge.id]);
+  assert.equal((await a.call('POST', `/bets/${bet.id}/answer`, { winner: 'a' })).status, 403);
+  const pick = () => a.call('POST', `/bets/${bet.id}/judge`, { user_id: second.id });
+  assert.equal((await pick()).status, 409, 'named long ago, but only asked just now');
+  await expire(bet, 2.9);
+  assert.equal((await pick()).status, 409);
+  await expire(bet, 3.01);
+  assert.deepEqual([(await pick()).body.status, (await a.ok('GET', `/bets/${bet.id}`)).judge_id], ['disputed', second.id]);
+  assert.equal((await second.ok('POST', `/bets/${bet.id}/answer`, { winner: 'even' })).status, 'even');
+
+  const quiet = await liveBet(a, [b]);
+  await expire(quiet, 2.9);
+  await settleBets();
+  await a.ok('POST', `/bets/${quiet.id}/answer`, { winner: 'a' });
+  const ask = () => a.call('POST', `/bets/${quiet.id}/judge`, { user_id: judge.id });
+  assert.equal((await ask()).status, 409);
+  await expire(quiet, 3.01);
+  assert.equal((await ask()).status, 200);
+}));
+
+test('bets: settled once, however many people or passes get there together', () => crew(['oa', 'ob', 'oc'], async ([a, b, mate], pushed) => {
+  const bet = await liveBet(a, [b, mate]);
+  await expire(bet);
+  await pushed();
+  await Promise.all([settleBets(), settleBets()]);
+  assert.deepEqual(got(await pushed(), /who won/), idsOf(a, b, mate));
+  await Promise.all([a, b, mate].map((u) => u.call('POST', `/bets/${bet.id}/answer`, { winner: 'a' })));
+  await Promise.all([settleBets(), settleBets()]);
+  const p = await pushed();
+  assert.deepEqual([got(p, /You won/), got(p, /You lost/)], [[a.id], idsOf(b, mate)]);
+}));
+
+test('bets: deactivated people drop out', () => crew(['xa', 'xb', 'xm', 'xl'], async ([a, b, mate, lone], pushed) => {
+  const empty = await liveBet(a, [lone]);
+  const invited = await a.ok('POST', '/bets', { ...FREE, deadline: inDays(1), side_b: idsOf(b, lone) });
+  await b.ok('POST', `/bets/${invited.id}/accept`);
+  const bet = await liveBet(a, [b, mate]);
+  await expire(bet);
+  await settleBets();
+  await b.ok('POST', `/bets/${bet.id}/answer`, { winner: 'b' });
+  await mate.ok('POST', `/bets/${bet.id}/answer`, { winner: 'a' });
+  await deactivate(mate);
+  await deactivate(lone);
+  assert.equal((await a.ok('GET', `/bets/${bet.id}`)).answers.b, 'b', 'their answer no longer counts');
+  await pushed();
+  await settleBets();
+  assert.equal((await a.ok('GET', `/bets/${empty.id}`)).status, 'off');
+  const going = await a.ok('GET', `/bets/${invited.id}`);
+  assert.deepEqual([going.status, going.side_b], ['live', [b.id]], 'someone who never agreed is not on a side');
+}));
+
+test('bets: a dispute judge who is deactivated can be replaced at once', () => crew(['ka', 'kb', 'kj', 'kk'], async ([a, b, judge, second]) => {
+  const bet = await liveBet(a, [b]);
+  await expire(bet);
+  await settleBets();
+  await a.ok('POST', `/bets/${bet.id}/answer`, { winner: 'a' });
+  await b.ok('POST', `/bets/${bet.id}/answer`, { winner: 'b' });
+  await a.ok('POST', `/bets/${bet.id}/judge`, { user_id: judge.id });
+  await deactivate(judge);
+  assert.equal((await a.ok('GET', `/bets/${bet.id}`)).judge_id, null);
+  assert.equal((await a.ok('POST', `/bets/${bet.id}/judge`, { user_id: second.id })).judge_id, second.id);
 }));
