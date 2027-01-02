@@ -14,7 +14,7 @@ typedef ReleaseNote = ({String version, DateTime date, String notes});
 /// GitHub release JSON → notes, with markdown bold markers dropped for plain display.
 List<ReleaseNote> parseReleases(List<dynamic> json) => [
       for (final r in json.cast<Map<String, dynamic>>())
-        if (r['draft'] != true)
+        if (r['draft'] != true && r['prerelease'] != true) // test builds are only for the admin
           (
             version: ((r['name'] ?? r['tag_name'] ?? '') as String).replaceFirst('ETP ', ''),
             date: DateTime.parse(r['published_at'] as String).toLocal(),

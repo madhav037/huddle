@@ -53,6 +53,7 @@ void main() {
     final notes = parseReleases([
       {'name': 'ETP 0.1.30', 'published_at': '2026-12-26T10:00:00Z', 'body': '- Fixes\n\n**New, thanks to the crew:**\n- Polls, requested by Ravi'},
       {'name': 'ETP 0.1.29', 'published_at': '2026-12-20T10:00:00Z', 'body': null, 'draft': true},
+      {'name': 'ETP 0.1.31 (test)', 'published_at': '2026-12-27T10:00:00Z', 'body': 'x', 'prerelease': true},
     ]);
     expect(notes.length, 1);
     expect(notes.first.version, '0.1.30');

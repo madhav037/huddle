@@ -8,6 +8,10 @@ on:
         description: 'Release notes shown in the app (leave empty to list the commits)'
         required: false
         default: ''
+      test_build:
+        description: 'Test build: a pre-release only the admin installs (no update prompt, no notifications, no feature credits). The server still deploys.'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -115,7 +119,7 @@ jobs:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           SERVICE: ${{ vars.RENDER_SERVICE_ID }}
         run: |
-          prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          prev=$(git describe --tags --abbrev=0 --exclude '*-test' 2>/dev/null || true)
           if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- backend; then echo "server unchanged"; exit 0; fi
           id=$(curl -fsS -X POST "https://api.render.com/v1/services/$SERVICE/deploys" \
             -H "Authorization: Bearer $RENDER_API_KEY" -H "Content-Type: application/json" -d '{}' | jq -r .id)
@@ -129,14 +133,19 @@ jobs:
       - name: Release notes (typed notes or recent commits, then the friends' features with credit)
         env:
           NOTES: ${{ inputs.notes }}
+          TEST: ${{ inputs.test_build }}
           API: ${{ vars.API_URL }}
           HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
         run: |
           if [ -n "$NOTES" ]; then
             printf '%s\n' "$NOTES" > notes.md
           else
-            prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+            prev=$(git describe --tags --abbrev=0 --exclude '*-test' 2>/dev/null || true)
             git log ${prev:+$prev..}HEAD --no-merges --pretty='- %s' | grep -v '^- Feature #' | head -15 > notes.md
+          fi
+          if [ "$TEST" = "true" ]; then
+            # A test build ships nobody's feature: credits and "done" wait for the real release.
+            echo '[]' > features.json; { echo 'Test build, only for trying things out. Not everyone has this.'; echo; cat notes.md; } > n.md && mv n.md notes.md; cat notes.md; exit 0
           fi
           # Built feature requests waiting to ship; an old server or no secret just means none.
           curl -fsS -m 120 --retry 3 -H "x-hook-secret: $HOOK" "$API/hooks/feature-build/ready" > features.json 2>/dev/null || echo '[]' > features.json
@@ -146,16 +155,19 @@ jobs:
       - uses: actions/download-artifact@v4
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: ETP 0.1.${{ github.run_number }}
+          tag_name: v0.1.${{ github.run_number }}${{ inputs.test_build && '-test' || '' }}
+          name: ETP 0.1.${{ github.run_number }}${{ inputs.test_build && ' (test)' || '' }}
           body_path: notes.md
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          # A pre-release is never "latest", so neither the in-app update check nor AltStore/SideStore sees it.
+          prerelease: ${{ inputs.test_build }}
+          make_latest: ${{ !inputs.test_build }}
           files: |
             android/huddle.apk
             ios/huddle.ipa
             ios/altstore-source.json
       - name: Mark the shipped features done (tells each requester)
+        if: ${{ !inputs.test_build }}
         env:
           API: ${{ vars.API_URL }}
           HOOK: ${{ secrets.BUILD_HOOK_SECRET }}
