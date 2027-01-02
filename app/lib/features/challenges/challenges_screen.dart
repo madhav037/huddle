@@ -34,7 +34,9 @@ class ChallengesScreen extends StatefulWidget {
 class _ChallengesScreenState extends State<ChallengesScreen> {
   late Future<List<Challenge>> _future = loadChallenges();
 
-  void _reload() => setState(() => _future = loadChallenges());
+  void _reload() => setState(() {
+        _future = loadChallenges();
+      });
 
   Future<void> _new() async {
     if (await showChallengeEditor(context, null) == true) _reload();

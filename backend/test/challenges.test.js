@@ -59,6 +59,7 @@ test('challenges: invite, accept, check-ins, photos stay inside the challenge', 
     // Calendar feed is only my own check-ins.
     const days = (await api('GET', `/challenges/days?from=${shift(t, -30)}&to=${shift(t, 30)}`, { token: ana.token })).body;
     assert.deepEqual(days.map((d) => [d.challenge_id, d.day, d.title]), [[c.id, shift(t, -2), 'Gym'], [c.id, t, 'Gym']]);
+    assert.ok(days.every((d) => d.unverified === false), 'nothing to flag without the location check');
     assert.deepEqual((await api('GET', `/challenges/days?from=${shift(t, -30)}&to=${shift(t, 30)}`, { token: stranger.token })).body, []);
 
     // Owner deletes anyone's photo; members delete only their own; others cannot.

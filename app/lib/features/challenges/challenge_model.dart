@@ -64,22 +64,30 @@ class Checkin {
   final int userId;
   final String day;
   final int? minutes;
-  const Checkin({required this.userId, required this.day, this.minutes});
+  final bool verified; // passed the location check
+  const Checkin({required this.userId, required this.day, this.minutes, this.verified = false});
   factory Checkin.fromJson(Map<String, dynamic> j) =>
-      Checkin(userId: j['user_id'] as int, day: j['day'] as String, minutes: j['minutes'] as int?);
+      Checkin(
+        userId: j['user_id'] as int,
+        day: j['day'] as String,
+        minutes: j['minutes'] as int?,
+        verified: j['verified'] as bool? ?? false,
+      );
 }
 
 class ChallengePhoto {
   final int id, userId;
   final String url;
   final String? thumbUrl, caption;
-  const ChallengePhoto({required this.id, required this.userId, required this.url, this.thumbUrl, this.caption});
+  final DateTime? createdAt;
+  const ChallengePhoto({required this.id, required this.userId, required this.url, this.thumbUrl, this.caption, this.createdAt});
   factory ChallengePhoto.fromJson(Map<String, dynamic> j) => ChallengePhoto(
         id: j['id'] as int,
         userId: j['user_id'] as int,
         url: j['url'] as String,
         thumbUrl: j['thumb_url'] as String?,
         caption: j['caption'] as String?,
+        createdAt: DateTime.tryParse(j['created_at'] as String? ?? '')?.toLocal(),
       );
 }
 
@@ -117,6 +125,12 @@ class ChallengeDetail {
         (j['spots'] as List? ?? const []).map((e) => Spot.fromJson(e as Map<String, dynamic>)).toList(),
       );
 
+  /// Days that count but weren't location-checked. Empty in a challenge that never used the check.
+  Set<String> unverifiedDaysOf(int userId) {
+    if (!challenge.locationCheck && !checkins.any((k) => k.verified)) return const {};
+    return {for (final k in checkins) if (k.userId == userId && !k.verified) k.day};
+  }
+
   Spot? spotOf(int userId) => spots.where((s) => s.userId == userId).firstOrNull;
 
   Set<String> daysOf(int userId) => {for (final k in checkins) if (k.userId == userId) k.day};
@@ -128,9 +142,11 @@ class ChallengeDay {
   final String title;
   final String? emoji;
   final DateTime day;
-  const ChallengeDay(this.challengeId, this.title, this.emoji, this.day);
+  final bool unverified; // not location-checked, in a challenge that uses the check
+  const ChallengeDay(this.challengeId, this.title, this.emoji, this.day, {this.unverified = false});
   factory ChallengeDay.fromJson(Map<String, dynamic> j) =>
-      ChallengeDay(j['challenge_id'] as int, j['title'] as String, j['emoji'] as String?, parseDay(j['day'] as String));
+      ChallengeDay(j['challenge_id'] as int, j['title'] as String, j['emoji'] as String?, parseDay(j['day'] as String),
+          unverified: j['unverified'] as bool? ?? false);
 }
 
 /// One Monday-to-Sunday week clipped to the challenge period.

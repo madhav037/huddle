@@ -35,6 +35,21 @@ void main() {
     expect(s.mapUrl.queryParameters['query'], '12.5,77.0');
   });
 
+  test('unverified days show only where the location check has been used', () {
+    ChallengeDetail detail({required bool check, required bool verified}) => ChallengeDetail.fromJson({
+          'id': 1, 'owner_id': 1, 'title': 'Gym', 'goal_per_week': 3, 'start_day': '2027-01-04', 'end_day': '2027-01-24',
+          'my_status': 'owner', 'location_check': check, 'photos': [],
+          'checkins': [
+            {'user_id': 1, 'day': '2027-01-04', 'verified': verified},
+            {'user_id': 1, 'day': '2027-01-05'},
+          ],
+        });
+    expect(detail(check: false, verified: false).unverifiedDaysOf(1), isEmpty);
+    expect(detail(check: true, verified: true).unverifiedDaysOf(1), {'2027-01-05'});
+    expect(detail(check: false, verified: true).unverifiedDaysOf(1), {'2027-01-05'}, reason: 'turning it off hides nothing');
+    expect(detail(check: true, verified: true).daysOf(1).length, 2, reason: 'they still count');
+  });
+
   test('weekly goal: weeks hit, streak and total', () {
     final c = gym(); // Mon 4 Jan .. Sun 24 Jan = 3 full weeks
     final days = {'2027-01-04', '2027-01-05', '2027-01-06', '2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14'};

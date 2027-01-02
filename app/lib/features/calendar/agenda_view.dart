@@ -20,7 +20,8 @@ class AgendaView extends StatefulWidget {
   final ValueChanged<DateTime> onNew; // tapped a day heading
   final bool everyone;
   final ValueChanged<EventView> onOpen;
-  const AgendaView({super.key, required this.start, required this.data, required this.visible, required this.crew, required this.onNew, this.everyone = true, required this.onOpen});
+  final VoidCallback? onReload; // pulled to refresh or retried: reload what [data] doesn't hold
+  const AgendaView({super.key, required this.start, required this.data, required this.visible, required this.crew, required this.onNew, this.everyone = true, required this.onOpen, this.onReload});
   @override
   State<AgendaView> createState() => _AgendaViewState();
 }
@@ -77,7 +78,10 @@ class _AgendaViewState extends State<AgendaView> {
 
     final Widget footer;
     if (error != null) {
-      footer = ErrorRetry(error: error, onRetry: () => data.retry(_from, _to));
+      footer = ErrorRetry(error: error, onRetry: () {
+        widget.onReload?.call();
+        data.retry(_from, _to);
+      });
     } else if (loading) {
       footer = const LoadingStrip();
     } else if (_months < _autoMonths) {
@@ -99,7 +103,10 @@ class _AgendaViewState extends State<AgendaView> {
 
     return RefreshIndicator(
       color: Palette.ink,
-      onRefresh: () => data.refresh(_from, _to),
+      onRefresh: () {
+        widget.onReload?.call();
+        return data.refresh(_from, _to);
+      },
       child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 96),
